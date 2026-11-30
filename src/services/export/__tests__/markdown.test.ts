@@ -1,0 +1,60 @@
+import type { ActionItem, Meeting } from '@/domain/types';
+
+import { minutesToMarkdown } from '../markdown';
+
+const meeting: Meeting = {
+  id: 'm1',
+  title: 'Apollo budget review',
+  titleLocked: false,
+  createdAt: new Date(2026, 10, 30, 10).getTime(),
+  durationMs: 30 * 60_000,
+  status: 'ready',
+  error: null,
+  audioUri: null,
+  summary: 'Budget approved.',
+  digest: 'digest',
+  continuityNotes: null,
+  detail: {
+    keyPoints: [
+      { text: 'Budget approved', importance: 'high', at: 75 },
+      { text: 'QA on track', importance: 'medium', at: null },
+    ],
+    decisions: ['Approve Q1 budget'],
+    openQuestions: ['Who owns vendor comms?'],
+    participants: [{ speakerLabel: 'S1', name: 'Sam' }],
+  },
+  seriesId: 'm1',
+  topics: ['apollo'],
+  model: 'claude-opus-5-5',
+  inputTokens: 1000,
+  outputTokens: 200,
+  updatedAt: 0,
+};
+
+const item: ActionItem = {
+  id: 'a1',
+  meetingId: 'm1',
+  text: 'Update forecast',
+  owner: 'Sam',
+  dueDate: '2026-12-04',
+  priority: 'high',
+  status: 'open',
+  completedAt: null,
+  resolvedByMeetingId: null,
+  createdAt: 0,
+};
+
+describe('minutesToMarkdown', () => {
+  it('renders all minute sections', () => {
+    const markdown = minutesToMarkdown(meeting, [item, { ...item, id: 'a2', text: 'Book room', owner: null, dueDate: null, status: 'done' }]);
+    expect(markdown).toContain('# Apollo budget review');
+    expect(markdown).toContain('## Summary\nBudget approved.');
+    expect(markdown).toContain('- **Budget approved** _(01:15)_');
+    expect(markdown).toContain('- QA on track');
+    expect(markdown).toContain('## Decisions\n- Approve Q1 budget');
+    expect(markdown).toContain('- [ ] Update forecast (Sam, due 2026-12-04)');
+    expect(markdown).toContain('- [x] Book room');
+    expect(markdown).toContain('## Open questions\n- Who owns vendor comms?');
+    expect(markdown).toContain('Participants: Sam');
+  });
+});

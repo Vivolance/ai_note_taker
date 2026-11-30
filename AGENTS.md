@@ -39,3 +39,16 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## This project (Mething)
+
+Meeting recorder: record → speech-to-text (Deepgram/OpenAI) → Claude structured minutes → local memory index. See README.md §5–6 for the architecture.
+
+- Screens in `src/app/` stay thin; logic lives in `src/services/` and `src/data/`.
+- Pure modules (`services/memory`, `services/llm/prompts.ts`, `services/transcription/parsers.ts`, `lib/`) must not import native modules, so they stay unit-testable. Tests live in `__tests__/` next to the code (`npm test`).
+- Schema changes: append a new entry to `MIGRATIONS` in `src/data/db.ts`; never edit a shipped one.
+- After a write, repositories call `notifyChange(...)` so `useDbQuery` consumers refresh.
+- Claude calls use `@anthropic-ai/sdk` `client.beta.messages.parse` with `betaZodOutputFormat` and server-side fallbacks (`fallbacks: "default"`, except on Haiku). Check `stop_reason` before reading output.
+- API keys only via `src/data/secrets.ts` (SecureStore). Never log them or store them in SQLite.
+- Before finishing: `npm run typecheck && npm run lint && npm test`.
+- Calls to the user's own server go through `serverFetch` in `src/services/server/client.ts` (base URL from settings, bearer token from secrets, timeout, actionable network errors). Don't call `fetch` with the server URL directly.

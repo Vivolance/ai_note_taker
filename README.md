@@ -1,56 +1,215 @@
-# Welcome to your Expo app 👋
+# Mething: meeting recorder with AI minutes
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An iOS and Android app (Expo / React Native, TypeScript) that records meetings, transcribes them, and uses Claude to write structured minutes. Every meeting gets:
 
-## Get started
+- **Summary, key points and decisions.** The most important points are highlighted, and tapping a timestamp plays the audio from that moment.
+- **Follow-ups.** Action items with owner, due date and priority, collected in a **Follow-ups** tab.
+- **Memory across meetings.** Similar meetings are detected and grouped into a series. Earlier open follow-ups are closed automatically when a later meeting shows they're done.
+- **Ask.** Questions about any past meeting are answered from compact memories, not full transcripts.
 
-1. Install dependencies
+Everything is stored on the device in SQLite. API keys stay in the iOS Keychain or Android Keystore.
 
-   ```bash
-   npm install
-   ```
+---
 
-2. Start the app
+## 1. What you need
 
-   ```bash
-   npx expo start
-   ```
+| Item | Why | Where |
+|---|---|---|
+| Node.js 20+ | Build tooling | https://nodejs.org |
+| Anthropic API key | Writes the minutes and answers questions (Claude) | https://console.anthropic.com |
+| Deepgram API key (recommended) **or** OpenAI API key | Speech-to-text. Deepgram identifies speakers and has no practical length limit. OpenAI Whisper has no speaker labels and a 25 MB (~1.5 h) limit. | https://console.deepgram.com / https://platform.openai.com |
+| Free Expo account | Cloud builds of the installable app | https://expo.dev/signup |
+| Apple Developer Program ($99/yr), iOS only | Required to install a private build on iPhones | https://developer.apple.com/programs |
 
-In the output, you'll find options to open the app in a
+You enter the API keys inside the app (**Settings → API keys**). They are never put in the source code.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## 2. Run it in development
 
 ```bash
-npm run reset-project
+npm install
+npm test             # unit tests
+npm run typecheck    # TypeScript
+npm run lint
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+**Quickest way to try it: Expo Go** (no build, works on iPhone and Android, Windows is fine)
 
-### Other setup steps
+1. Install **Expo Go** from the App Store or Play Store.
+2. Put the phone on the same Wi-Fi as the PC, then run `npm run go`.
+3. Scan the QR code: on iPhone with the Camera app, on Android from inside Expo Go. If Windows asks whether Node.js can use the network, allow it on **Private** networks.
+4. If the phone can't connect (guest Wi-Fi, firewall), use `npm run go:tunnel` instead.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+In Expo Go, recording stops if you leave the app or lock the screen, and the app.json native settings (background recording, app name and icon) don't apply. Everything else works. For the full app, use a development build:
 
-## Learn more
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest build --profile development --platform android   # or ios
+# install the build on your phone from the link/QR code, then:
+npx expo start
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+## 3. Install it privately (no App Store / Play Store)
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+The first EAS build asks to create an Expo project and adds its `projectId` to `app.json`. Accept it.
 
-## Join the community
+> **Bundle ID:** `app.json` uses `com.elsonchan.mething` for both platforms. Apple requires the ID to be globally unique, so change it there if it's already taken.
 
-Join our community of developers creating universal apps.
+### Android (APK, free)
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npm run build:android:preview
+```
+
+The first build asks a few questions. Answer **yes** to each: create an EAS project (adds its id to `app.json`) and generate a new Android keystore (EAS stores it, so later builds can update the installed app).
+
+The build runs in Expo's cloud and takes about 10–20 minutes, plus any queue time. When it finishes, EAS shows a link and a QR code. Open it on each Android phone, download the APK and allow **Install unknown apps** when prompted. If Google Play Protect warns about an unknown developer, choose **More details → Install anyway**. Share the same link with your team.
+
+To ship a new version, run the same command again and install the new APK over the old one. Meetings and keys are kept. The app keeps its own data: anything you entered in Expo Go doesn't carry over.
+
+### iOS (choose one)
+
+**Option A: Ad hoc install link** (up to 100 iPhones per year)
+
+```bash
+npx eas-cli@latest device:create      # send this link to each teammate to register their iPhone
+npm run build:ios:preview             # EAS creates the provisioning profile for those devices
+```
+
+Each person opens the install link on their iPhone. On iOS 16 and later they must also turn on **Settings → Privacy & Security → Developer Mode**. If you add a device later, rebuild so the profile includes it.
+
+**Option B: TestFlight** (private beta, no public listing, easiest for larger teams)
+
+```bash
+npx eas-cli@latest build --profile production --platform ios
+npx eas-cli@latest submit --platform ios
+```
+
+Then add testers in App Store Connect → TestFlight. Internal testers (up to 100 team members) need no review.
+
+**Option C: Free, Mac only** (for trying it yourself). With Xcode installed, plug in your iPhone and run `npx expo run:ios --device --configuration Release`. Without a paid account the app expires after 7 days.
+
+## 4. Using the app
+
+1. **Settings:** paste the Anthropic key and the Deepgram or OpenAI key, and pick the meeting language (`en`, `zh`, `multi` for mixed-language meetings, `auto` to detect).
+2. **Record:** optionally enter a title, then tap **Start recording**. Recording continues with the screen locked. Tap **Stop & process**.
+3. The meeting moves through *Transcribing…* and *Writing minutes…*. If anything fails (no network, wrong key), it shows **Retry**. Every stage can be resumed, and a retry never pays for transcription twice.
+4. **Follow-ups** lists every open action item across meetings, overdue first. Tick an item to close it.
+5. **Ask** answers questions such as “What did we decide about the budget?” and links to the meetings it used.
+
+Long-press a meeting title or use **Rename** to rename it. **Share** exports the minutes as Markdown.
+
+> Make sure everyone in a meeting agrees to it being recorded. Laws on recording consent vary by country.
+
+### Connecting to your own server
+
+Go to **Settings → Server connection**, enter the address (and an access token if your server needs one), then tap **Test connection**. A token is sent as `Authorization: Bearer <token>` and stored in the Keychain or Keystore.
+
+**Don't enter `localhost`.** On a phone, `localhost` is the phone itself, not your computer. Use one of these instead:
+
+| Where the app runs | Address to enter |
+|---|---|
+| Phone on the same Wi-Fi as your PC | `http://<PC Wi-Fi IP>:8038`. Run `ipconfig` and use the **IPv4 Address** under *Wireless LAN adapter Wi-Fi*. |
+| Android phone connected by USB | Run `adb reverse tcp:8038 tcp:8038`, then `http://localhost:8038` works |
+| Android emulator | `http://10.0.2.2:8038` |
+| iOS Simulator (Mac only) | `http://localhost:8038` |
+| Anywhere, including mobile data | An `https://` tunnel (Cloudflare Tunnel, ngrok), or a VPN such as Tailscale (`http://100.x.y.z:8038`) |
+
+Checklist for the server on your PC:
+
+1. **Listen on all interfaces**, not just loopback. For example `uvicorn app:app --host 0.0.0.0 --port 8038`, or `app.listen(8038, '0.0.0.0')` in Node. A server bound to `127.0.0.1` only accepts connections from the PC itself.
+2. **Open the port in Windows Firewall** and set the Wi-Fi network to *Private*. From an administrator PowerShell:
+   `New-NetFirewallRule -DisplayName "Mething API 8038" -Direction Inbound -Protocol TCP -LocalPort 8038 -Action Allow -Profile Private`
+3. **No CORS setup is needed.** CORS is a browser rule, and the app is a native client.
+4. On iOS, tap **Allow** when asked to *find devices on your local network*. You can change this later in Settings → Privacy & Security → Local Network.
+
+Plain `http://` is allowed for local-network addresses only. iOS uses `NSAllowsLocalNetworking`, and Android release builds use `usesCleartextTraffic` (both in `app.json`). Use `https://` for anything on the internet. These are native settings, so they apply after a new build (`eas build`), not a JavaScript reload.
+
+---
+
+## 5. How it works
+
+```
+Record (16 kHz mono AAC)
+   │
+   ▼
+Speech-to-text (Deepgram / OpenAI) ──► transcript segments (with speakers)
+   │
+   ▼  local, zero tokens
+Compact transcript ─► find ≤3 similar past meetings (TF-IDF cosine on-device)
+   │                     └─ their 60-word digests + their open follow-ups
+   ▼
+Claude (structured output, one request)
+   ├─ title, summary, key points (+timestamps), decisions, action items, open questions
+   ├─ topics (reusing your existing tag vocabulary), participants
+   ├─ 60-word memory digest
+   └─ which earlier meetings it continues / which earlier follow-ups are now done
+   │
+   ▼  local
+Index: term vector + topics + FTS5 search ─► links, series, auto-closed follow-ups
+   │
+   ▼
+Delete audio (default) ─► keep minutes + transcript
+```
+
+### Keeping token use low
+
+| Technique | Effect |
+|---|---|
+| Similar-meeting search runs **on the device** (TF-IDF vectors, topic and participant overlap, SQLite FTS5) | Finding related meetings costs zero tokens |
+| Only **≤3 digests (~60 words each)** and **≤15 open follow-ups** of related meetings go into the prompt | Memory context is bounded at roughly 1–2k tokens, however many meetings you have |
+| Transcript **compaction**: filler words and stutters removed, same-speaker segments merged under one timestamp | Typically 15–30% fewer input tokens |
+| Short aliases (`M1`, `A3`) instead of UUIDs in prompts | Saves ~20 tokens per reference, and hallucinated ids are dropped |
+| **Ask** sends summaries, key points and open items, never transcripts | A question costs a few thousand tokens |
+| **Regenerate** reuses the stored transcript | No repeated speech-to-text cost |
+| Model picker in Settings (Opus 5.5 default, Sonnet 5.5, Haiku 5.5) | Trade quality for cost |
+| No prompt caching, on purpose | Meetings are processed hours apart, so a cache write (1.25× price) would almost never be read back |
+
+Each meeting shows its actual token use and estimated cost at the bottom of its page. Update prices in `src/config/constants.ts` if Anthropic's pricing changes.
+
+### Keeping storage low
+
+- Audio is recorded at 16 kHz mono AAC, 32 kbps (~14 MB per hour, about a quarter of the default quality). Speech-to-text models resample to 16 kHz anyway.
+- By default **audio is deleted once the minutes exist** (toggle in Settings). Minutes and transcripts take about 100 KB per hour.
+- Each meeting's similarity vector keeps only its top 60 terms (~1 KB).
+
+### Similar meetings and series
+
+After the minutes are written, the meeting is scored against every earlier meeting:
+`0.6 × cosine(TF-IDF vectors) + 0.3 × topic overlap + 0.1 × participant overlap`, plus a boost when Claude confirmed the relation.
+Scores ≥ 0.25 show as **Related meetings**. Scores ≥ 0.45 put the meeting in the same **series** (for example a weekly stand-up). The thresholds are in `MEMORY` in `src/config/constants.ts`.
+
+## 6. Project structure
+
+```
+src/
+  app/                      Expo Router screens (files here are routes)
+    (tabs)/                 Meetings · Record · Follow-ups · Ask · Settings
+    meeting/[id].tsx        Meeting minutes page
+  components/               UI components (ui/ = generic, meeting/ = feature)
+  config/constants.ts       Models, prices, memory thresholds, defaults
+  data/                     SQLite schema and migrations, repositories, secure key storage, query hook
+  domain/types.ts           Core types
+  services/
+    pipeline/               Orchestrates record → transcribe → summarize → index
+    transcription/          Provider interface + Deepgram / OpenAI implementations
+    llm/                    Claude client, prompts, zod output schemas
+    memory/                 Tokenizer, term vectors, similarity, retrieval, transcript compaction
+    server/                 Your own server: address parsing and diagnostics, authenticated fetch with timeout
+    audio/, export/         Recording options and file storage, Markdown export
+  lib/                      Time, errors, ids, cost helpers
+```
+
+Notes on the design:
+
+- **Layering.** Screens call services and repositories. Services don't import UI. Pure logic (memory, prompts, parsers) has no native imports and is unit-tested in `__tests__/` folders.
+- **Data integrity.** Migrations are versioned with `PRAGMA user_version`, foreign keys cascade, and the minutes and their derived memory are saved in one exclusive transaction.
+- **Untrusted data is validated.** Speech-to-text responses, Claude output and stored JSON are all checked with zod. User text is quoted before it reaches FTS queries or prompt tags.
+- **Errors.** Every failure becomes an `AppError` with a user-safe message and is stored on the meeting with a Retry action. Meetings interrupted by an app kill are recovered on the next launch.
+- **Secrets.** Keys live in SecureStore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`) and are never logged or written to SQLite.
+
+## 7. Limitations and next steps
+
+- **API keys live on each phone.** That's fine for a private app used by a trusted team. Before wider distribution, put a small backend in front of the Claude and speech-to-text APIs so keys never ship to devices.
+- If the app is force-closed during upload or summarization, that step stops. The meeting shows **Retry** on the next launch.
+- Very long meetings in OpenAI mode are limited to 25 MB (~1.5 h). Use Deepgram for longer ones.
+- Possible additions: import audio files, sync or backup across devices, calendar integration for titles and attendees, on-device speech-to-text (whisper.cpp) behind the existing `TranscriptionProvider` interface.

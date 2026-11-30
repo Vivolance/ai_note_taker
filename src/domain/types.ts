@@ -1,0 +1,122 @@
+/**
+ * Core domain model. These types are storage- and provider-agnostic: the data
+ * layer maps SQLite rows into them and the services consume them.
+ */
+
+export type MeetingStatus = 'recorded' | 'transcribing' | 'summarizing' | 'ready' | 'failed';
+export type Priority = 'high' | 'medium' | 'low';
+export type ActionStatus = 'open' | 'done';
+
+export type TranscriptionProviderId = 'deepgram' | 'openai';
+export type ClaudeModelId = 'claude-opus-5-5' | 'claude-sonnet-5-5' | 'claude-haiku-5-5';
+
+export interface TranscriptSegment {
+  /** Seconds from the start of the recording. */
+  start: number;
+  end: number;
+  /** Speaker label such as "S1", or null when the provider has no diarization. */
+  speaker: string | null;
+  text: string;
+}
+
+export interface Transcript {
+  provider: TranscriptionProviderId;
+  language: string | null;
+  segments: TranscriptSegment[];
+}
+
+export interface KeyPoint {
+  text: string;
+  importance: Priority;
+  /** Seconds into the recording where this was discussed, if known. */
+  at: number | null;
+}
+
+export interface Participant {
+  speakerLabel: string | null;
+  name: string;
+}
+
+/** The structured part of the minutes that is stored as one JSON column. */
+export interface MinutesDetail {
+  keyPoints: KeyPoint[];
+  decisions: string[];
+  openQuestions: string[];
+  participants: Participant[];
+}
+
+export interface Meeting {
+  id: string;
+  title: string;
+  /** True when the user named the meeting; the LLM must not rename it. */
+  titleLocked: boolean;
+  createdAt: number;
+  durationMs: number;
+  status: MeetingStatus;
+  error: string | null;
+  audioUri: string | null;
+  summary: string | null;
+  /** Compact (<= ~60 words) memory used for cross-meeting retrieval. */
+  digest: string | null;
+  continuityNotes: string | null;
+  detail: MinutesDetail | null;
+  seriesId: string | null;
+  topics: string[];
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  updatedAt: number;
+}
+
+export interface MeetingListItem {
+  id: string;
+  title: string;
+  createdAt: number;
+  durationMs: number;
+  status: MeetingStatus;
+  summary: string | null;
+  seriesId: string | null;
+  topics: string[];
+  openActionCount: number;
+}
+
+export interface ActionItem {
+  id: string;
+  meetingId: string;
+  text: string;
+  owner: string | null;
+  /** ISO date (YYYY-MM-DD) or null. */
+  dueDate: string | null;
+  priority: Priority;
+  status: ActionStatus;
+  completedAt: number | null;
+  /** Set when a later meeting showed this item was completed. */
+  resolvedByMeetingId: string | null;
+  createdAt: number;
+}
+
+export interface ActionItemWithMeeting extends ActionItem {
+  meetingTitle: string;
+  meetingCreatedAt: number;
+}
+
+export interface RelatedMeeting {
+  id: string;
+  title: string;
+  createdAt: number;
+  score: number;
+}
+
+/** Sparse bag-of-words vector: term -> normalized weight. */
+export type TermVector = Record<string, number>;
+
+export interface AppSettings {
+  model: ClaudeModelId;
+  transcriptionProvider: TranscriptionProviderId;
+  /** BCP-47 code such as "en", or "auto" to let the provider detect it. */
+  language: string;
+  /** Keep the audio file after the minutes are generated. */
+  keepAudio: boolean;
+  /** Base URL of the user's own server, e.g. "http://192.168.1.20:8038"; empty when not set. */
+  serverUrl: string;
+}
