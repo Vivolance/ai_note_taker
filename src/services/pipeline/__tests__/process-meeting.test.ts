@@ -134,6 +134,59 @@ describe('processMeeting', () => {
     expect(mockTranscribe).not.toHaveBeenCalled();
   });
 
+  it('summarizes with a self-hosted model without an Anthropic key', async () => {
+    mockSecrets = { deepgram: 'dg-test', server: 'tok' };
+    await updateSettings(db, { llmProvider: 'server', serverUrl: 'http://192.168.0.60:8038', serverModel: '' });
+    await record(db, 'm1', 1000);
+    mockTranscribe.mockResolvedValue(transcriptOf('Apollo budget approved.'));
+    mockedGenerateMinutes.mockResolvedValue({ ...result({}), model: 'deepseek-v4-flash' });
+
+    await processMeeting(db, 'm1');
+
+    expect(mockedGenerateMinutes.mock.calls[0][1]).toEqual({
+      provider: 'openai-compatible',
+      connection: { baseUrl: 'http://192.168.0.60:8038/v1', token: 'tok' },
+      label: 'Your server',
+      model: '',
+    });
+    expect(await getMeeting(db, 'm1')).toMatchObject({ status: 'ready', model: 'deepseek-v4-flash' });
+  });
+
+  it('summarizes with another AI service using its API key', async () => {
+    mockSecrets = { deepgram: 'dg-test', llm: 'sk-or-test' };
+    await updateSettings(db, { llmProvider: 'api', apiBaseUrl: 'https://openrouter.ai/api/v1', apiModel: 'vendor/model' });
+    await record(db, 'm1', 1000);
+    mockTranscribe.mockResolvedValue(transcriptOf('Apollo budget approved.'));
+    mockedGenerateMinutes.mockResolvedValue(result({}));
+
+    await processMeeting(db, 'm1');
+
+    expect(mockedGenerateMinutes.mock.calls[0][1]).toEqual({
+      provider: 'openai-compatible',
+      connection: { baseUrl: 'https://openrouter.ai/api/v1', token: 'sk-or-test' },
+      label: 'OpenRouter',
+      model: 'vendor/model',
+    });
+    expect((await getMeeting(db, 'm1'))?.status).toBe('ready');
+  });
+
+  it.each([
+    [{ llmProvider: 'server' as const }, {}, /server address/],
+    [{ llmProvider: 'api' as const, apiBaseUrl: 'https://api.openai.com/v1', apiModel: 'gpt-test' }, {}, /Add your OpenAI API key/],
+    [{ llmProvider: 'api' as const, apiBaseUrl: 'https://api.openai.com/v1', apiModel: '' }, { llm: 'sk' }, /Choose which OpenAI model/],
+  ])('explains missing model setup (%o) and keeps the transcript', async (patch, secrets, message) => {
+    mockSecrets = { deepgram: 'dg-test', ...secrets };
+    await updateSettings(db, patch);
+    await record(db, 'm1', 1000);
+    mockTranscribe.mockResolvedValue(transcriptOf('Apollo budget approved.'));
+
+    await processMeeting(db, 'm1');
+
+    expect(await getMeeting(db, 'm1')).toMatchObject({ status: 'failed', error: expect.stringMatching(message) });
+    expect(await getTranscript(db, 'm1')).not.toBeNull();
+    expect(mockedGenerateMinutes).not.toHaveBeenCalled();
+  });
+
   it('reuses the transcript on retry so speech-to-text is never paid twice', async () => {
     await record(db, 'm1', 1000);
     mockTranscribe.mockResolvedValue(transcriptOf('Apollo budget approved.'));

@@ -11,13 +11,13 @@ import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { Spacing } from '@/constants/theme';
 import { getAskContext } from '@/data/meetings-repo';
-import { getSecret } from '@/data/secrets';
 import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
 import { estimateCostUsd, formatUsd } from '@/lib/cost';
 import { AppError, toUserMessage } from '@/lib/errors';
 import { newId } from '@/lib/id';
 import { askAcrossMeetings } from '@/services/llm/ask';
+import { resolveLlmTarget } from '@/services/llm/target';
 import { retrieveMeetingsForQuestion } from '@/services/memory/retrieval';
 
 interface Exchange {
@@ -49,23 +49,23 @@ export default function AskScreen() {
     setLoading(true);
     setError(null);
     try {
-      const apiKey = await getSecret('anthropic');
-      if (!apiKey) throw new AppError('missing_api_key', 'Add your Anthropic API key in Settings first.');
+      const llm = await resolveLlmTarget(db, settings);
       const ids = await retrieveMeetingsForQuestion(db, trimmed);
       const context = await getAskContext(db, ids);
       if (context.length === 0) {
         throw new AppError('unknown', 'There are no processed meetings to search yet.');
       }
-      const result = await askAcrossMeetings(trimmed, context, { apiKey, model: settings.model });
+      const result = await askAcrossMeetings(trimmed, context, llm);
       const titles = new Map(context.map((meeting) => [meeting.id, meeting.title]));
-      const cost = estimateCostUsd(settings.model, result.inputTokens, result.outputTokens);
+      const tokens = result.inputTokens + result.outputTokens;
+      const cost = llm.provider === 'claude' ? estimateCostUsd(llm.model, result.inputTokens, result.outputTokens) : null;
       setHistory((previous) => [
         {
           id: newId(),
           question: trimmed,
           answer: result.answer,
           citations: result.citedMeetingIds.map((id) => ({ id, title: titles.get(id) ?? 'Meeting' })),
-          costLabel: cost === null ? null : `${result.inputTokens + result.outputTokens} tokens · ${formatUsd(cost)}`,
+          costLabel: cost === null ? `${tokens} tokens` : `${tokens} tokens · ${formatUsd(cost)}`,
         },
         ...previous,
       ]);
@@ -80,8 +80,8 @@ export default function AskScreen() {
   return (
     <Screen title="Ask">
       <ThemedText type="small" themeColor="textSecondary">
-        Ask anything about past meetings. Only the most relevant meeting summaries are sent to Claude, not full
-        transcripts, so each question stays cheap.
+        Ask anything about past meetings. Only the most relevant meeting summaries are sent to the model, not full
+        transcripts, so each question stays small and cheap.
       </ThemedText>
 
       <TextField

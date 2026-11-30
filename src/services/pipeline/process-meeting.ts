@@ -16,6 +16,7 @@ import { getSettings } from '@/data/settings-repo';
 import { AppError, toUserMessage } from '@/lib/errors';
 import { deleteRecording } from '@/services/audio/storage';
 import { generateMinutes } from '@/services/llm/minutes';
+import { resolveLlmTarget } from '@/services/llm/target';
 import { memoryTextFromMinutes } from '@/services/memory/memory-text';
 import { findCandidateMeetings, toSimilarityDoc } from '@/services/memory/retrieval';
 import { decideLinks, normalizeParticipantNames } from '@/services/memory/similarity';
@@ -67,7 +68,7 @@ export async function processMeeting(db: SQLiteDatabase, meetingId: string): Pro
     }
 
     // 2. Recall related memories locally (zero tokens), then summarize.
-    const claudeKey = await requireSecret('anthropic', 'Anthropic');
+    const llm = await resolveLlmTarget(db, settings);
     await setMeetingStatus(db, meetingId, 'summarizing');
     const compact = compactTranscript(transcript.segments);
     const { candidates, index } = await findCandidateMeetings(db, meetingId, compact);
@@ -90,7 +91,7 @@ export async function processMeeting(db: SQLiteDatabase, meetingId: string): Pro
         relatedMeetings: candidates,
         openActionItems: openItems,
       },
-      { apiKey: claudeKey, model: settings.model },
+      llm,
     );
 
     // 3. Index the new memory and link it to similar meetings / a series.

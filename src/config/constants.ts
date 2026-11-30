@@ -1,4 +1,4 @@
-import type { AppSettings, ClaudeModelId, TranscriptionProviderId } from '@/domain/types';
+import type { AppSettings, ClaudeModelId, LlmProviderId, TranscriptionProviderId } from '@/domain/types';
 
 export interface ClaudeModelInfo {
   id: ClaudeModelId;
@@ -43,6 +43,54 @@ export function getModelInfo(id: string | null | undefined): ClaudeModelInfo | u
   return CLAUDE_MODELS.find((model) => model.id === id);
 }
 
+export interface LlmProviderInfo {
+  id: LlmProviderId;
+  label: string;
+  description: string;
+}
+
+export const LLM_PROVIDERS: readonly LlmProviderInfo[] = [
+  {
+    id: 'claude',
+    label: 'Claude (Anthropic)',
+    description: 'Best quality. Needs an Anthropic API key.',
+  },
+  {
+    id: 'api',
+    label: 'Another AI service',
+    description: 'OpenAI, Gemini, DeepSeek, OpenRouter, Groq, Mistral or any OpenAI-compatible API, with your API key.',
+  },
+  {
+    id: 'server',
+    label: 'Self-hosted model',
+    description: 'A model on your own server (vLLM, Ollama, LM Studio…) at the server address above.',
+  },
+];
+
+export interface ApiPreset {
+  id: string;
+  label: string;
+  /** OpenAI-compatible API base, including the version path. */
+  baseUrl: string;
+  /** Where to create an API key, shown in Settings. */
+  keyUrl: string;
+}
+
+/** Services with an OpenAI-compatible chat completions API. Any other one works via a custom base URL. */
+export const API_PRESETS: readonly ApiPreset[] = [
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyUrl: 'platform.openai.com' },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    keyUrl: 'aistudio.google.com',
+  },
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', keyUrl: 'platform.deepseek.com' },
+  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyUrl: 'openrouter.ai/keys' },
+  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', keyUrl: 'console.groq.com' },
+  { id: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', keyUrl: 'console.mistral.ai' },
+];
+
 export interface TranscriptionProviderInfo {
   id: TranscriptionProviderId;
   label: string;
@@ -66,7 +114,11 @@ export const TRANSCRIPTION_PROVIDERS: readonly TranscriptionProviderInfo[] = [
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  llmProvider: 'claude',
   model: 'claude-opus-5-5',
+  apiBaseUrl: 'https://api.openai.com/v1',
+  apiModel: '',
+  serverModel: '',
   transcriptionProvider: 'deepgram',
   language: 'en',
   keepAudio: false,
@@ -101,6 +153,14 @@ export const LLM = {
   askEffort: 'low',
   requestTimeoutMs: 10 * 60 * 1000,
   serverFallbackBeta: 'server-side-fallback-2026-07-01',
+} as const;
+
+/** OpenAI-compatible endpoints, relative to an API base such as "https://api.openai.com/v1". */
+export const OPENAI_COMPATIBLE = {
+  chatPath: '/chat/completions',
+  modelsPath: '/models',
+  /** Appended to a self-hosted server address that doesn't already end in it. */
+  selfHostedVersionPath: '/v1',
 } as const;
 
 /** OpenAI's documented upload limit for the transcription endpoint. */

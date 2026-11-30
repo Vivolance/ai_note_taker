@@ -7,7 +7,11 @@ import type { AppSettings } from '@/domain/types';
 import { notifyChange } from './events';
 
 const SettingsSchema = z.object({
+  llmProvider: z.enum(['claude', 'api', 'server']),
   model: z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']),
+  apiBaseUrl: z.string(),
+  apiModel: z.string(),
+  serverModel: z.string(),
   transcriptionProvider: z.enum(['deepgram', 'openai']),
   language: z.string().min(1),
   keepAudio: z.boolean(),

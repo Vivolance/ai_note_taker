@@ -1,16 +1,18 @@
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 
 import { LLM } from '@/config/constants';
-import type { ClaudeModelId } from '@/domain/types';
 import { AppError } from '@/lib/errors';
 
 import { assertCompleted, createClaudeClient, fallbackParams, toClaudeAppError } from './client';
 import { ASK_SYSTEM_PROMPT, type AskContextMeeting, buildAskPrompt, normalizeAskOutput } from './prompts';
-import { AskOutputSchema } from './schemas';
+import { type AskOutput, AskOutputSchema } from './schemas';
+import { requestChatJson } from './openai-compatible';
+import type { ClaudeTarget, LlmTarget } from './target';
 
 export interface AskResult {
   answer: string;
   citedMeetingIds: string[];
+  model: string;
   inputTokens: number;
   outputTokens: number;
 }
@@ -23,14 +25,35 @@ export interface AskResult {
 export async function askAcrossMeetings(
   question: string,
   meetings: readonly AskContextMeeting[],
-  options: { apiKey: string; model: ClaudeModelId },
+  target: LlmTarget,
 ): Promise<AskResult> {
   const { text, meetingRefs } = buildAskPrompt(question, meetings);
-  const client = createClaudeClient(options.apiKey);
+  const raw =
+    target.provider === 'openai-compatible'
+      ? await requestChatJson(target, {
+          system: ASK_SYSTEM_PROMPT,
+          user: text,
+          schemaName: 'meeting_answer',
+          schema: AskOutputSchema,
+        })
+      : await askClaude(text, target);
 
+  return {
+    ...normalizeAskOutput(raw.output, meetingRefs),
+    model: raw.model,
+    inputTokens: raw.inputTokens,
+    outputTokens: raw.outputTokens,
+  };
+}
+
+async function askClaude(
+  text: string,
+  target: ClaudeTarget,
+): Promise<{ output: AskOutput; model: string; inputTokens: number; outputTokens: number }> {
+  const client = createClaudeClient(target.apiKey);
   try {
     const response = await client.beta.messages.parse({
-      model: options.model,
+      model: target.model,
       max_tokens: LLM.maxTokens,
       system: ASK_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: text }],
@@ -38,7 +61,7 @@ export async function askAcrossMeetings(
         effort: LLM.askEffort,
         format: betaZodOutputFormat(AskOutputSchema),
       },
-      ...fallbackParams(options.model),
+      ...fallbackParams(target.model),
     });
 
     assertCompleted(response);
@@ -47,7 +70,8 @@ export async function askAcrossMeetings(
     }
 
     return {
-      ...normalizeAskOutput(response.parsed_output, meetingRefs),
+      output: response.parsed_output,
+      model: response.model,
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
     };

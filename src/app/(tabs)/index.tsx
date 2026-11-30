@@ -12,6 +12,7 @@ import { TextField } from '@/components/ui/text-field';
 import { listMeetings } from '@/data/meetings-repo';
 import { useDbQuery } from '@/data/use-db-query';
 import { useSecretStatus, useSettings } from '@/hooks/use-settings';
+import { isLlmConfigured } from '@/services/llm/providers';
 
 export default function MeetingsScreen() {
   const [search, setSearch] = useState('');
@@ -19,7 +20,7 @@ export default function MeetingsScreen() {
   const secrets = useSecretStatus();
   const meetings = useDbQuery(`meetings:${search}`, (db) => listMeetings(db, search), ['meetings', 'action_items']);
 
-  const missingKeys = secrets && (!secrets.anthropic || !secrets[settings.transcriptionProvider]);
+  const missingKeys = secrets && (!isLlmConfigured(settings, secrets) || !secrets[settings.transcriptionProvider]);
   const items = meetings.data ?? [];
   const seriesSizes = new Map<string, number>();
   for (const meeting of items) {
@@ -31,7 +32,7 @@ export default function MeetingsScreen() {
       {missingKeys ? (
         <Banner
           tone="warning"
-          message="Add your API keys to transcribe and summarize meetings."
+          message="Finish setup in Settings to transcribe and summarize meetings."
           action={<Button compact variant="secondary" label="Open Settings" onPress={() => router.navigate('/settings')} />}
         />
       ) : null}

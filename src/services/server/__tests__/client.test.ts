@@ -35,6 +35,9 @@ describe('serverFetch', () => {
       /listening on all interfaces \(0\.0\.0\.0/,
     );
     await expect(serverFetch({ baseUrl: 'http://localhost:8038', token: null })).rejects.toThrow(/is the phone itself/);
+    await expect(serverFetch({ baseUrl: 'https://api.openai.com/v1', token: 'sk' })).rejects.toThrow(
+      'Couldn’t reach api.openai.com. Check the phone’s internet connection and that the address is correct.',
+    );
   });
 
   it('times out instead of hanging', async () => {

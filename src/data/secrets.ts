@@ -6,10 +6,12 @@ import { notifyChange } from './events';
  * API keys live in the iOS Keychain / Android Keystore, never in SQLite,
  * logs or app state that could be backed up.
  */
-export type SecretName = 'anthropic' | 'deepgram' | 'openai' | 'server';
+export type SecretName = 'anthropic' | 'llm' | 'deepgram' | 'openai' | 'server';
 
 const STORE_KEYS: Record<SecretName, string> = {
   anthropic: 'mething.api_key.anthropic',
+  /** Key for the OpenAI-compatible AI service chosen for minutes (llmProvider "api"). */
+  llm: 'mething.api_key.llm',
   deepgram: 'mething.api_key.deepgram',
   openai: 'mething.api_key.openai',
   server: 'mething.server_token',

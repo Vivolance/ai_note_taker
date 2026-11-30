@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 
 import { ApiKeyField } from '@/components/settings/api-key-field';
+import { ModelProviderSection } from '@/components/settings/model-provider';
 import { ServerConnectionSection } from '@/components/settings/server-connection';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -11,14 +12,15 @@ import { OptionList } from '@/components/ui/option-list';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
 import { TextField } from '@/components/ui/text-field';
-import { CLAUDE_MODELS, TRANSCRIPTION_PROVIDERS } from '@/config/constants';
+import { TRANSCRIPTION_PROVIDERS } from '@/config/constants';
 import { Spacing } from '@/constants/theme';
 import { getStorageStats, listDeletableAudio, setMeetingAudio } from '@/data/meetings-repo';
 import { updateSettings } from '@/data/settings-repo';
 import { useDbQuery } from '@/data/use-db-query';
-import type { ClaudeModelId, TranscriptionProviderId } from '@/domain/types';
+import type { TranscriptionProviderId } from '@/domain/types';
 import { useSettings } from '@/hooks/use-settings';
 import { deleteRecording, formatBytes, recordingsSizeBytes } from '@/services/audio/storage';
+import { apiLabel } from '@/services/llm/providers';
 
 export default function SettingsScreen() {
   const db = useSQLiteContext();
@@ -30,6 +32,11 @@ export default function SettingsScreen() {
     ['meetings'],
   );
   const provider = TRANSCRIPTION_PROVIDERS.find((entry) => entry.id === settings.transcriptionProvider);
+  const minutesRecipient = {
+    claude: 'Anthropic',
+    api: settings.apiBaseUrl ? apiLabel(settings.apiBaseUrl) : 'your AI service',
+    server: 'your server',
+  }[settings.llmProvider];
 
   const saveLanguage = () => {
     const value = (language ?? settings.language).trim().toLowerCase();
@@ -60,13 +67,17 @@ export default function SettingsScreen() {
     <Screen title="Settings">
       <ServerConnectionSection />
 
-      <Section title="API keys">
-        <Card style={styles.gap}>
-          <ApiKeyField
-            name="anthropic"
-            label="Anthropic API key"
-            helper="Used to write minutes and answer questions. Create one at console.anthropic.com."
-          />
+      <Section title="Speech to text">
+        <OptionList<TranscriptionProviderId>
+          options={TRANSCRIPTION_PROVIDERS.map((entry) => ({
+            value: entry.id,
+            label: entry.label,
+            description: entry.description,
+          }))}
+          value={settings.transcriptionProvider}
+          onChange={(value) => void updateSettings(db, { transcriptionProvider: value })}
+        />
+        <Card>
           <ApiKeyField
             key={settings.transcriptionProvider}
             name={settings.transcriptionProvider}
@@ -78,18 +89,6 @@ export default function SettingsScreen() {
             }
           />
         </Card>
-      </Section>
-
-      <Section title="Speech to text">
-        <OptionList<TranscriptionProviderId>
-          options={TRANSCRIPTION_PROVIDERS.map((entry) => ({
-            value: entry.id,
-            label: entry.label,
-            description: entry.description,
-          }))}
-          value={settings.transcriptionProvider}
-          onChange={(value) => void updateSettings(db, { transcriptionProvider: value })}
-        />
         <TextField
           label="Meeting language"
           value={language ?? settings.language}
@@ -105,17 +104,7 @@ export default function SettingsScreen() {
         />
       </Section>
 
-      <Section title="Claude model">
-        <OptionList<ClaudeModelId>
-          options={CLAUDE_MODELS.map((model) => ({
-            value: model.id,
-            label: model.label,
-            description: `${model.description} · $${model.inputPricePerMTok}/$${model.outputPricePerMTok} per M tokens`,
-          }))}
-          value={settings.model}
-          onChange={(value) => void updateSettings(db, { model: value })}
-        />
-      </Section>
+      <ModelProviderSection />
 
       <Section title="Storage">
         <Card style={styles.gap}>
@@ -145,8 +134,8 @@ export default function SettingsScreen() {
       <Section title="Privacy">
         <ThemedText type="small" themeColor="textSecondary">
           Meetings are stored only on this device. Audio is sent to your speech-to-text provider for transcription,
-          and transcripts are sent to Anthropic to write the minutes. API keys are kept in the iOS Keychain or Android
-          Keystore. Make sure everyone in a meeting agrees to it being recorded.
+          and transcripts are sent to {minutesRecipient} to write the minutes. API keys are kept in the iOS Keychain or
+          Android Keystore. Make sure everyone in a meeting agrees to it being recorded.
         </ThemedText>
       </Section>
     </Screen>

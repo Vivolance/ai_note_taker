@@ -9,6 +9,12 @@ export type ActionStatus = 'open' | 'done';
 
 export type TranscriptionProviderId = 'deepgram' | 'openai';
 export type ClaudeModelId = 'claude-opus-5-5' | 'claude-sonnet-5-5' | 'claude-haiku-5-5';
+/**
+ * Who writes the minutes and answers questions: Claude, another AI service
+ * with an OpenAI-compatible API and the user's API key, or a self-hosted model
+ * on the user's server.
+ */
+export type LlmProviderId = 'claude' | 'api' | 'server';
 
 export interface TranscriptSegment {
   /** Seconds from the start of the recording. */
@@ -111,7 +117,15 @@ export interface RelatedMeeting {
 export type TermVector = Record<string, number>;
 
 export interface AppSettings {
+  llmProvider: LlmProviderId;
+  /** Claude model, used when llmProvider is "claude". */
   model: ClaudeModelId;
+  /** API base URL of the AI service, including the version, e.g. "https://api.openai.com/v1". */
+  apiBaseUrl: string;
+  /** Model id at the AI service, e.g. as listed by its /models endpoint. */
+  apiModel: string;
+  /** Model id on the user's server; empty means the first model listed at /v1/models. */
+  serverModel: string;
   transcriptionProvider: TranscriptionProviderId;
   /** BCP-47 code such as "en", or "auto" to let the provider detect it. */
   language: string;

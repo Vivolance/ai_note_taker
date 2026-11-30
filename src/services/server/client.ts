@@ -31,6 +31,9 @@ function unreachableMessage(baseUrl: string): string {
   if (parsed.ok && parsed.value.isLoopback) {
     return `Couldn’t reach ${baseUrl}. On a phone, “${parsed.value.host}” is the phone itself. Use your computer’s Wi-Fi address instead.`;
   }
+  if (parsed.ok && !parsed.value.isLocalNetwork) {
+    return `Couldn’t reach ${parsed.value.host}. Check the phone’s internet connection and that the address is correct.`;
+  }
   return (
     `Couldn’t reach ${baseUrl}. Check that the server is running and listening on all interfaces (0.0.0.0, not 127.0.0.1), ` +
     'that the phone is on the same Wi-Fi, and that the computer’s firewall allows the port.'
@@ -38,7 +41,8 @@ function unreachableMessage(baseUrl: string): string {
 }
 
 /**
- * Sends a request to the user's server. Adds the access token and a timeout,
+ * Sends a request to the user's server, or to the OpenAI-compatible AI service
+ * chosen for minutes. Adds the access token or API key and a timeout,
  * and turns network failures into actionable AppErrors. HTTP error statuses
  * are returned, not thrown, so callers decide what each status means.
  */

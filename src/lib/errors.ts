@@ -1,5 +1,6 @@
 export type AppErrorCode =
   | 'missing_api_key'
+  | 'not_configured'
   | 'invalid_api_key'
   | 'rate_limited'
   | 'network'

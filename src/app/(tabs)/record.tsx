@@ -155,7 +155,7 @@ export default function RecordScreen() {
         label="Meeting title (optional)"
         value={title}
         onChangeText={setTitle}
-        placeholder="Leave blank and Claude will name it"
+        placeholder="Leave blank to name it automatically"
         editable={phase !== 'saving'}
         returnKeyType="done"
       />
@@ -210,8 +210,8 @@ export default function RecordScreen() {
       ) : null}
 
       <ThemedText type="caption" themeColor="textSecondary">
-        After you stop, the audio is sent to your speech-to-text provider and the transcript to Claude. Minutes,
-        highlights and follow-ups appear automatically.
+        After you stop, the audio is sent to your speech-to-text provider and the transcript to the model that writes
+        the minutes. Minutes, highlights and follow-ups appear automatically.
       </ThemedText>
     </Screen>
   );

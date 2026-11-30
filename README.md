@@ -16,12 +16,12 @@ Everything is stored on the device in SQLite. API keys stay in the iOS Keychain 
 | Item | Why | Where |
 |---|---|---|
 | Node.js 20+ | Build tooling | https://nodejs.org |
-| Anthropic API key | Writes the minutes and answers questions (Claude) | https://console.anthropic.com |
+| A model for minutes: an Anthropic API key, **or** an API key for another AI service (OpenAI, Gemini, DeepSeek, OpenRouter, Groq, Mistral…), **or** your own self-hosted model | Writes the minutes and answers questions. See [Choosing the model for minutes and Ask](#choosing-the-model-for-minutes-and-ask). | https://console.anthropic.com |
 | Deepgram API key (recommended) **or** OpenAI API key | Speech-to-text. Deepgram identifies speakers and has no practical length limit. OpenAI Whisper has no speaker labels and a 25 MB (~1.5 h) limit. | https://console.deepgram.com / https://platform.openai.com |
 | Free Expo account | Cloud builds of the installable app | https://expo.dev/signup |
 | Apple Developer Program ($99/yr), iOS only | Required to install a private build on iPhones | https://developer.apple.com/programs |
 
-You enter the API keys inside the app (**Settings → API keys**). They are never put in the source code.
+You enter the API keys inside the app (**Settings → Speech to text** and **Settings → Minutes & Ask model**). They are never put in the source code.
 
 ## 2. Run it in development
 
@@ -90,7 +90,7 @@ Then add testers in App Store Connect → TestFlight. Internal testers (up to 10
 
 ## 4. Using the app
 
-1. **Settings:** paste the Anthropic key and the Deepgram or OpenAI key, and pick the meeting language (`en`, `zh`, `multi` for mixed-language meetings, `auto` to detect).
+1. **Settings:** paste the Deepgram or OpenAI key and pick the meeting language (`en`, `zh`, `multi` for mixed-language meetings, `auto` to detect). Then choose the model that writes the minutes: Claude, another AI service, or a self-hosted model.
 2. **Record:** optionally enter a title, then tap **Start recording**. Recording continues with the screen locked. Tap **Stop & process**.
 3. The meeting moves through *Transcribing…* and *Writing minutes…*. If anything fails (no network, wrong key), it shows **Retry**. Every stage can be resumed, and a retry never pays for transcription twice.
 4. **Follow-ups** lists every open action item across meetings, overdue first. Tick an item to close it.
@@ -123,6 +123,20 @@ Checklist for the server on your PC:
 4. On iOS, tap **Allow** when asked to *find devices on your local network*. You can change this later in Settings → Privacy & Security → Local Network.
 
 Plain `http://` is allowed for local-network addresses only. iOS uses `NSAllowsLocalNetworking`, and Android release builds use `usesCleartextTraffic` (both in `app.json`). Use `https://` for anything on the internet. These are native settings, so they apply after a new build (`eas build`), not a JavaScript reload.
+
+### Choosing the model for minutes and Ask
+
+The app makes two kinds of model call: one per meeting, which writes the minutes (title, summary, key points, decisions, action items, topics, participants and a memory digest), and one per question on the **Ask** tab. Both go to the provider chosen under **Settings → Minutes & Ask model**:
+
+| Option | What you enter |
+|---|---|
+| **Claude (Anthropic)** | Anthropic API key, then pick Opus, Sonnet or Haiku. |
+| **Another AI service** | Pick OpenAI, Google Gemini, DeepSeek, OpenRouter, Groq or Mistral, or **Other** with the API base URL of any OpenAI-compatible service (the part before `/chat/completions`, e.g. `https://api.together.xyz/v1`). Paste the API key, then type a model id or tap **Load models**. |
+| **Self-hosted model** | Set up **Server connection** as above. Leave **Model** blank to use the first model your server lists, or tap **Load models**. `/v1` is added to the server address. |
+
+Every option except Claude uses the OpenAI chat completions format (`/chat/completions`, `/models`). The app asks for JSON matching the minutes schema with `response_format: json_schema`. If a provider rejects that, the app retries with JSON mode and then with a plain request, and it validates the reply either way. Models with structured output give the most reliable results. Replies are streamed so that long summaries don't hit the phone's network idle timeout. For Ollama, raise the context length (`OLLAMA_CONTEXT_LENGTH`) so that long transcripts aren't cut off.
+
+Transcription always uses Deepgram or OpenAI, whichever model writes the minutes.
 
 ---
 
@@ -192,7 +206,7 @@ src/
   services/
     pipeline/               Orchestrates record → transcribe → summarize → index
     transcription/          Provider interface + Deepgram / OpenAI implementations
-    llm/                    Claude client, prompts, zod output schemas
+    llm/                    Claude client, OpenAI-compatible client (AI services, self-hosted), provider choice, prompts, zod output schemas
     memory/                 Tokenizer, term vectors, similarity, retrieval, transcript compaction
     server/                 Your own server: address parsing and diagnostics, authenticated fetch with timeout
     audio/, export/         Recording options and file storage, Markdown export
