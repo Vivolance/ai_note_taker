@@ -1,8 +1,12 @@
-import type { ActionItem, Meeting } from '@/domain/types';
-import { formatClock, formatDuration, formatMeetingDate } from '@/lib/time';
+import type { ActionItem, Meeting, ScheduledEvent } from '@/domain/types';
+import { formatClock, formatDuration, formatEventWhen, formatMeetingDate } from '@/lib/time';
 
 /** Plain-text/Markdown minutes for sharing via the system share sheet. */
-export function minutesToMarkdown(meeting: Meeting, actionItems: readonly ActionItem[]): string {
+export function minutesToMarkdown(
+  meeting: Meeting,
+  actionItems: readonly ActionItem[],
+  events: readonly ScheduledEvent[] = [],
+): string {
   const lines: string[] = [`# ${meeting.title}`, `${formatMeetingDate(meeting.createdAt)} · ${formatDuration(meeting.durationMs)}`];
   const detail = meeting.detail;
 
@@ -26,6 +30,19 @@ export function minutesToMarkdown(meeting: Meeting, actionItems: readonly Action
     for (const item of actionItems) {
       const meta = [item.owner, item.dueDate ? `due ${item.dueDate}` : null].filter(Boolean).join(', ');
       lines.push(`- [${item.status === 'done' ? 'x' : ' '}] ${item.text}${meta ? ` (${meta})` : ''}`);
+    }
+  }
+
+  if (events.length) {
+    lines.push('', '## Schedule');
+    for (const event of events) {
+      const changed = event.status === 'cancelled' || event.supersededBy ? '~~' : '';
+      const meta = [
+        event.involved.length ? `with ${event.involved.join(', ')}` : null,
+        event.status === 'tentative' ? 'tentative' : null,
+        event.supersededBy ? (event.supersededBy.status === 'cancelled' ? 'cancelled later' : 'moved later') : null,
+      ].filter(Boolean);
+      lines.push(`- ${changed}${formatEventWhen(event)}: ${event.title}${changed}${meta.length ? ` (${meta.join(', ')})` : ''}`);
     }
   }
 

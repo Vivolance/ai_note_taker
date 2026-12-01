@@ -114,15 +114,18 @@ export const TRANSCRIPTION_PROVIDERS: readonly TranscriptionProviderInfo[] = [
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  ownerName: '',
   llmProvider: 'claude',
   model: 'claude-opus-5-5',
   apiBaseUrl: 'https://api.openai.com/v1',
   apiModel: '',
   serverModel: '',
+  serverContextTokens: 16_384,
   transcriptionProvider: 'deepgram',
   language: 'en',
   keepAudio: false,
   serverUrl: '',
+  lastBackupAt: null,
 };
 
 /** Tuning for the local memory / similarity engine. All of this runs on-device at zero token cost. */
@@ -143,6 +146,22 @@ export const MEMORY = {
   topicVocabularySize: 40,
   maxTopicsPerMeeting: 6,
   askContextMeetings: 6,
+  /** Known people/organizations offered to the model so it reuses them instead of creating duplicates. */
+  entitiesInPrompt: 30,
+  maxEntitiesPerMeeting: 40,
+  /** Upcoming plans offered to the model so it can tell when a meeting moves or cancels one. */
+  eventsInPrompt: 15,
+  upcomingEventDays: 60,
+  maxEventsPerMeeting: 20,
+  /** Length assumed for a meeting or work session when none was stated. */
+  defaultEventMinutes: 60,
+  /** Two overlapping plans that start this close together with similar titles are probably the same plan. */
+  duplicateWindowMinutes: 30,
+  duplicateTitleSimilarity: 0.5,
+  /** Clashes explained by the model per processed meeting; the rest are still shown. */
+  maxAdvicePerMeeting: 3,
+  /** Plans and clashes shown on the Follow-ups tab and passed to Ask. */
+  agendaDays: 14,
 } as const;
 
 export const LLM = {
@@ -152,6 +171,18 @@ export const LLM = {
   minutesEffort: 'medium',
   askEffort: 'low',
   requestTimeoutMs: 10 * 60 * 1000,
+  /** A self-hosted model on a home GPU (or CPU) can take much longer than a cloud API. */
+  selfHostedTimeoutMs: 30 * 60 * 1000,
+  /**
+   * Room kept free in the context for the reply (and a reasoning model's
+   * thinking), as a share of the context, capped. Parts of a long transcript
+   * are condensed with a smaller reserve, since notes are short.
+   */
+  replyReserveShare: 0.25,
+  maxReplyReserveTokens: 8_192,
+  maxNotesReserveTokens: 4_096,
+  /** Condense rounds before giving up on an extremely long transcript. */
+  maxCondenseRounds: 3,
   serverFallbackBeta: 'server-side-fallback-2026-07-01',
 } as const;
 

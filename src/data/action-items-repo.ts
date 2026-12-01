@@ -93,12 +93,14 @@ export async function listOpenItemsForMeetings(
 }
 
 export async function setActionItemStatus(db: SQLiteDatabase, id: string, status: ActionStatus): Promise<void> {
+  const now = Date.now();
   await db.runAsync(
-    `UPDATE action_items SET status = ?, completed_at = ?,
+    `UPDATE action_items SET status = ?, completed_at = ?, updated_at = ?,
        resolved_by_meeting_id = CASE WHEN ? = 'open' THEN NULL ELSE resolved_by_meeting_id END
      WHERE id = ?`,
     status,
-    status === 'done' ? Date.now() : null,
+    status === 'done' ? now : null,
+    now,
     status,
     id,
   );

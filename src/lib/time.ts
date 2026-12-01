@@ -65,6 +65,63 @@ export function isOverdue(dueDate: string, now: number = Date.now()): boolean {
   return dueDate < toIsoDate(now);
 }
 
+/** Minutes since midnight from "13:05", "1:05", "1:05 pm" or "13h05"; null when it isn't a time of day. */
+export function parseTimeOfDay(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const match = /^(\d{1,2})(?:[:h.](\d{2}))?\s*([ap]\.?m\.?)?$/i.exec(value.trim());
+  if (!match || (!match[2] && !match[3])) return null;
+  let hours = Number(match[1]);
+  const minutes = match[2] ? Number(match[2]) : 0;
+  const meridiem = match[3]?.[0]?.toLowerCase();
+  if (meridiem) {
+    if (hours < 1 || hours > 12) return null;
+    hours = (hours % 12) + (meridiem === 'p' ? 12 : 0);
+  }
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+/** "2026-12-02" (+ minutes since midnight) → epoch ms in the device's time zone; null for an invalid date. */
+export function localDateTimeToMs(isoDate: string, minutesOfDay: number | null = null): number | null {
+  if (!isIsoDate(isoDate)) return null;
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const minutes = minutesOfDay ?? 0;
+  return new Date(year, month - 1, day, Math.floor(minutes / 60), minutes % 60).getTime();
+}
+
+/** Start of the next local day, which correctly handles daylight-saving changes. */
+export function nextLocalMidnight(ms: number): number {
+  const date = new Date(ms);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+}
+
+/** "2026-12-02 13:05" in local time, for prompts. */
+export function toLocalDateTime(ms: number): string {
+  const date = new Date(ms);
+  return `${toIsoDate(ms)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export function formatTimeOfDay(ms: number): string {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+/** "Wed, 2 Dec". */
+export function formatDayLabel(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** "Wed, 2 Dec · 1:00 PM – 2:00 PM", or "Wed, 2 Dec · all day". */
+export function formatEventWhen(event: { startAt: number; endAt: number; allDay: boolean }): string {
+  const day = formatDayLabel(event.startAt);
+  if (event.allDay) return `${day} · all day`;
+  if (event.endAt <= event.startAt) return `${day} · ${formatTimeOfDay(event.startAt)}`;
+  const sameDay = toIsoDate(event.startAt) === toIsoDate(event.endAt - 1);
+  const end = sameDay
+    ? formatTimeOfDay(event.endAt)
+    : new Date(event.endAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  return `${day} · ${formatTimeOfDay(event.startAt)} – ${end}`;
+}
+
 export function formatDueDate(dueDate: string): string {
   const [year, month, day] = dueDate.split('-').map(Number);
   return new Date(year, month - 1, day).toLocaleDateString(undefined, {

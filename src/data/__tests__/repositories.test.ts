@@ -25,6 +25,7 @@ import {
   saveTranscript,
   setMeetingStatus,
 } from '../meetings-repo';
+import { listEventsForMeeting, listKnownEntities } from '../memory-repo';
 import { getSettings, updateSettings } from '../settings-repo';
 import { createTestDatabase } from './test-db';
 
@@ -47,6 +48,8 @@ const minutes = (overrides: Partial<NormalizedMinutes> = {}): NormalizedMinutes 
   relatedMeetingIds: [],
   resolvedActionItemIds: [],
   continuityNotes: null,
+  entities: [],
+  events: [],
   ...overrides,
 });
 
@@ -65,7 +68,7 @@ describe('repositories (real SQLite schema)', () => {
 
   it('applies migrations once and is idempotent', async () => {
     await initDatabase(db);
-    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 1 });
+    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 2 });
   });
 
   it('recovers meetings interrupted mid-processing on startup', async () => {
@@ -207,12 +210,46 @@ describe('repositories (real SQLite schema)', () => {
       model: 'claude-opus-5-5',
       inputTokens: 1,
       outputTokens: 1,
+      memory: {
+        entities: [{ entityId: null, name: 'Sam', type: 'person', keys: ['sam'], speakerLabel: 'S1' }],
+        events: [
+          {
+            title: 'Board review',
+            kind: 'meeting',
+            status: 'planned',
+            startAt: 2_000_000_000_000,
+            endAt: 2_000_003_600_000,
+            allDay: false,
+            endAssumed: false,
+            involvesMe: true,
+            owner: 'Sam',
+            location: null,
+            saidAt: null,
+            involved: ['Sam'],
+            supersedesId: null,
+            entityIndexes: [0],
+          },
+        ],
+      },
     });
+    expect(await listKnownEntities(db)).toMatchObject([{ name: 'Sam', aliases: ['sam'], mentionCount: 1 }]);
+    expect(await listEventsForMeeting(db, 'm1')).toMatchObject([{ title: 'Board review', involved: ['Sam'], supersededBy: null }]);
+
     expect(await deleteMeeting(db, 'm1')).toBe('file:///m1.m4a');
     expect(await getMeeting(db, 'm1')).toBeNull();
     expect(await getTranscript(db, 'm1')).toBeNull();
     expect(await listOpenActionItems(db)).toEqual([]);
     expect(await listMeetings(db, 'apollo')).toEqual([]);
+    // People no other meeting mentions are pruned, and every deletion leaves a tombstone for a future sync.
+    expect(await listKnownEntities(db)).toEqual([]);
+    const tombstones = await db.getAllAsync<{ entity: string }>('SELECT entity FROM tombstones ORDER BY entity');
+    expect(tombstones.map((row) => row.entity)).toEqual([
+      'action_items',
+      'action_items',
+      'entities',
+      'events',
+      'meetings',
+    ]);
   });
 
   it('searches CJK text with substring matching', async () => {

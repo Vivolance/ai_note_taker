@@ -11,20 +11,32 @@ import {
   setMeetingAudio,
   setMeetingStatus,
 } from '@/data/meetings-repo';
+import { listActiveEvents, listEntityIdsForMeetings, listKnownEntities } from '@/data/memory-repo';
 import { getSecret, type SecretName } from '@/data/secrets';
 import { getSettings } from '@/data/settings-repo';
 import { AppError, toUserMessage } from '@/lib/errors';
 import { deleteRecording } from '@/services/audio/storage';
 import { generateMinutes } from '@/services/llm/minutes';
 import { resolveLlmTarget } from '@/services/llm/target';
+import { selectEntitiesForPrompt } from '@/services/memory/entities';
+import { buildMeetingMemory } from '@/services/memory/meeting-memory';
 import { memoryTextFromMinutes } from '@/services/memory/memory-text';
 import { findCandidateMeetings, toSimilarityDoc } from '@/services/memory/retrieval';
+import { selectEventsForPrompt } from '@/services/memory/schedule';
 import { decideLinks, normalizeParticipantNames } from '@/services/memory/similarity';
 import { compactTranscript } from '@/services/memory/transcript';
 import { buildTermVector } from '@/services/memory/vectors';
 import { getTranscriptionProvider } from '@/services/transcription';
 
+import { detectScheduleConflicts, explainConflicts } from './schedule-check';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 const inFlight = new Set<string>();
+
+/** Whether any meeting is being processed right now (a restore must wait for it). */
+export function isAnyProcessing(): boolean {
+  return inFlight.size > 0;
+}
 
 export function isProcessing(meetingId: string): boolean {
   return inFlight.has(meetingId);
@@ -72,24 +84,38 @@ export async function processMeeting(db: SQLiteDatabase, meetingId: string): Pro
     await setMeetingStatus(db, meetingId, 'summarizing');
     const compact = compactTranscript(transcript.segments);
     const { candidates, index } = await findCandidateMeetings(db, meetingId, compact);
-    const [openItems, existingTopics] = await Promise.all([
-      listOpenItemsForMeetings(
-        db,
-        candidates.map((candidate) => candidate.id),
-        MEMORY.maxOpenItemsInPrompt,
-      ),
+    const candidateIds = candidates.map((candidate) => candidate.id);
+    const [openItems, existingTopics, knownEntities, relatedEntityIds, upcoming] = await Promise.all([
+      listOpenItemsForMeetings(db, candidateIds, MEMORY.maxOpenItemsInPrompt),
       listTopTopics(db, MEMORY.topicVocabularySize),
+      listKnownEntities(db),
+      listEntityIdsForMeetings(db, candidateIds),
+      listActiveEvents(db, {
+        from: meeting.createdAt,
+        to: meeting.createdAt + MEMORY.upcomingEventDays * DAY_MS,
+        excludeMeetingId: meetingId,
+      }),
     ]);
+    // Only the people and plans this meeting likely refers to, picked locally, so the prompt stays small.
+    const promptEntities = selectEntitiesForPrompt(knownEntities, compact, relatedEntityIds, MEMORY.entitiesInPrompt);
+    const promptEvents = selectEventsForPrompt(
+      upcoming,
+      new Set(promptEntities.map((entity) => entity.id)),
+      MEMORY.eventsInPrompt,
+    );
 
     const result = await generateMinutes(
       {
         meetingDate: meeting.createdAt,
         durationMs: meeting.durationMs,
         userTitle: meeting.titleLocked ? meeting.title : null,
+        ownerName: settings.ownerName.trim() || null,
         transcript: compact,
         existingTopics,
         relatedMeetings: candidates,
         openActionItems: openItems,
+        knownEntities: promptEntities,
+        upcomingEvents: promptEvents,
       },
       llm,
     );
@@ -119,12 +145,22 @@ export async function processMeeting(db: SQLiteDatabase, meetingId: string): Pro
       model: result.model,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
+      memory: buildMeetingMemory(result.minutes, knownEntities),
     });
 
     // 4. Free storage: audio is only needed until the transcript exists.
     if (!settings.keepAudio && meeting.audioUri) {
       deleteRecording(meeting.audioUri);
       await setMeetingAudio(db, meetingId, null);
+    }
+
+    // 5. Check this meeting's plans against all others. The minutes are saved
+    // already, so a failure here never fails the meeting.
+    try {
+      const newClashes = await detectScheduleConflicts(db, meetingId, Date.now());
+      if (newClashes.length > 0) await explainConflicts(db, meetingId, newClashes, llm);
+    } catch (scheduleError) {
+      if (__DEV__) console.warn(`Schedule check for meeting ${meetingId} failed`, scheduleError);
     }
   } catch (error) {
     if (__DEV__) console.warn(`Processing meeting ${meetingId} failed`, error);

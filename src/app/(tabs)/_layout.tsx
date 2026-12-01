@@ -1,12 +1,19 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { countOpenActionItems } from '@/data/action-items-repo';
+import { countOpenInsights } from '@/data/memory-repo';
 import { useDbQuery } from '@/data/use-db-query';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function TabsLayout() {
   const theme = useTheme();
-  const openCount = useDbQuery('open-action-count', countOpenActionItems, ['action_items']).data ?? 0;
+  // Open follow-ups plus open schedule clashes: both need the user's attention.
+  const openCount =
+    useDbQuery(
+      'follow-ups-badge',
+      async (db) => (await countOpenActionItems(db)) + (await countOpenInsights(db, Date.now())),
+      ['action_items', 'meetings', 'memory'],
+    ).data ?? 0;
 
   return (
     <NativeTabs

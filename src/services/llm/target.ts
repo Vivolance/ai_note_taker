@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { LLM } from '@/config/constants';
 import { getSecret } from '@/data/secrets';
 import type { AppSettings, ClaudeModelId } from '@/domain/types';
 import { AppError } from '@/lib/errors';
@@ -26,6 +27,13 @@ export interface CompatibleTarget extends CompatibleEndpoint {
   provider: 'openai-compatible';
   /** Empty means the first chat model the endpoint lists. */
   model: string;
+  /**
+   * The model's context window in tokens, when it's small enough to matter
+   * (self-hosted). Long transcripts are condensed in parts to fit it.
+   */
+  contextTokens?: number;
+  /** Per-request time limit; self-hosted models can be slow. */
+  timeoutMs?: number;
 }
 
 /** Where minutes and answers are generated, with everything needed to call it. */
@@ -71,7 +79,13 @@ export async function resolveLlmTarget(db: SQLiteDatabase, settings: AppSettings
     }
     case 'server': {
       const endpoint = await resolveCompatibleEndpoint(db, settings, 'server');
-      return { provider: 'openai-compatible', ...endpoint, model: settings.serverModel };
+      return {
+        provider: 'openai-compatible',
+        ...endpoint,
+        model: settings.serverModel,
+        contextTokens: settings.serverContextTokens,
+        timeoutMs: LLM.selfHostedTimeoutMs,
+      };
     }
   }
 }

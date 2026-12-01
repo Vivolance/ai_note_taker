@@ -1,4 +1,15 @@
-import { formatClock, formatDuration, isIsoDate, isOverdue, parseClock, toIsoDate } from '../time';
+import {
+  formatClock,
+  formatDuration,
+  isIsoDate,
+  isOverdue,
+  localDateTimeToMs,
+  nextLocalMidnight,
+  parseClock,
+  parseTimeOfDay,
+  toIsoDate,
+  toLocalDateTime,
+} from '../time';
 
 describe('formatClock / parseClock', () => {
   it('formats minutes and hours', () => {
@@ -48,5 +59,29 @@ describe('dates', () => {
     expect(isOverdue('2026-11-29', now)).toBe(true);
     expect(isOverdue('2026-11-30', now)).toBe(false);
     expect(isOverdue('2026-12-01', now)).toBe(false);
+  });
+});
+
+describe('times of day', () => {
+  it('parses 24-hour and am/pm times', () => {
+    expect(parseTimeOfDay('13:05')).toBe(13 * 60 + 5);
+    expect(parseTimeOfDay('1:05 pm')).toBe(13 * 60 + 5);
+    expect(parseTimeOfDay('12am')).toBe(0);
+    expect(parseTimeOfDay('12:30 P.M.')).toBe(12 * 60 + 30);
+    expect(parseTimeOfDay('9h30')).toBe(9 * 60 + 30);
+  });
+
+  it('rejects things that are not a time of day', () => {
+    for (const value of [null, '', '13', '24:00', '13:60', '13:05 pm', 'noon']) {
+      expect(parseTimeOfDay(value)).toBeNull();
+    }
+  });
+
+  it('turns a local date and time into epoch ms, and finds the next midnight', () => {
+    expect(localDateTimeToMs('2026-12-02', 13 * 60 + 5)).toBe(new Date(2026, 11, 2, 13, 5).getTime());
+    expect(localDateTimeToMs('2026-12-02')).toBe(new Date(2026, 11, 2).getTime());
+    expect(localDateTimeToMs('2026-02-30', 0)).toBeNull();
+    expect(nextLocalMidnight(new Date(2026, 11, 31, 18).getTime())).toBe(new Date(2027, 0, 1).getTime());
+    expect(toLocalDateTime(new Date(2026, 11, 2, 9, 5).getTime())).toBe('2026-12-02 09:05');
   });
 });

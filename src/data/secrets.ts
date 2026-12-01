@@ -38,6 +38,19 @@ export async function getSecretStatus(): Promise<Record<SecretName, boolean>> {
   return Object.fromEntries(names.map((name, index) => [name, Boolean(values[index])])) as Record<SecretName, boolean>;
 }
 
+const BACKUP_KEY = 'mething.backup_key';
+
+/** The backup key derived from the user's passphrase, with its scrypt parameters (JSON). Never leaves this phone. */
+export async function getBackupKeyRecord(): Promise<string | null> {
+  return SecureStore.getItemAsync(BACKUP_KEY, OPTIONS);
+}
+
+export async function setBackupKeyRecord(record: string | null): Promise<void> {
+  if (record) await SecureStore.setItemAsync(BACKUP_KEY, record, OPTIONS);
+  else await SecureStore.deleteItemAsync(BACKUP_KEY, OPTIONS);
+  notifyChange('secrets');
+}
+
 /** "sk-ant-api03-abc…wxyz" style preview that never reveals the full key. */
 export function maskSecret(value: string): string {
   if (value.length <= 10) return '••••••';

@@ -10,7 +10,9 @@ import { Card } from '@/components/ui/card';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { Spacing } from '@/constants/theme';
+import { MEMORY } from '@/config/constants';
 import { getAskContext } from '@/data/meetings-repo';
+import { listActiveEvents, listOpenInsights } from '@/data/memory-repo';
 import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
 import { estimateCostUsd, formatUsd } from '@/lib/cost';
@@ -28,9 +30,11 @@ interface Exchange {
   costLabel: string | null;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const EXAMPLES = [
   'What did we decide about the budget?',
-  'What is still open from last week?',
+  'What have I agreed to do tomorrow, and does anything clash?',
   'Summarize everything discussed with the design team.',
 ];
 
@@ -55,7 +59,16 @@ export default function AskScreen() {
       if (context.length === 0) {
         throw new AppError('unknown', 'There are no processed meetings to search yet.');
       }
-      const result = await askAcrossMeetings(trimmed, context, llm);
+      // Upcoming plans and open clashes are small, so they're always included.
+      const now = Date.now();
+      const [events, clashes] = await Promise.all([
+        listActiveEvents(db, { from: now, to: now + MEMORY.agendaDays * DAY_MS, limit: 30 }),
+        listOpenInsights(db, { now }),
+      ]);
+      const result = await askAcrossMeetings(trimmed, context, llm, {
+        events,
+        clashes: clashes.map((clash) => ({ kind: clash.kind, first: clash.first.title, second: clash.second.title })),
+      });
       const titles = new Map(context.map((meeting) => [meeting.id, meeting.title]));
       const tokens = result.inputTokens + result.outputTokens;
       const cost = llm.provider === 'claude' ? estimateCostUsd(llm.model, result.inputTokens, result.outputTokens) : null;

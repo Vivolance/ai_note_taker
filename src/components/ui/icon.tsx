@@ -27,6 +27,8 @@ export const Icons = {
   sparkles: { ios: 'sparkles', android: 'bolt' },
   edit: { ios: 'pencil', android: 'edit' },
   star: { ios: 'star.fill', android: 'star' },
+  lock: { ios: 'lock.fill', android: 'lock' },
+  restore: { ios: 'clock.arrow.circlepath', android: 'restore' },
 } as const satisfies Record<string, PlatformSymbol>;
 
 export type IconName = keyof typeof Icons;

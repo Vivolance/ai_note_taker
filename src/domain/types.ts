@@ -116,7 +116,67 @@ export interface RelatedMeeting {
 /** Sparse bag-of-words vector: term -> normalized weight. */
 export type TermVector = Record<string, number>;
 
+/*
+ * Memory layer: the people, organizations and projects meetings mention, and
+ * the plans with a time that meetings agree on. Plans are compared locally to
+ * find clashes; the model only extracts them and explains what it found.
+ */
+
+export type EntityType = 'person' | 'organization' | 'project' | 'place' | 'other';
+export type EventKind = 'meeting' | 'work' | 'deadline' | 'other';
+export type EventStatus = 'planned' | 'tentative' | 'cancelled';
+export type InsightKind = 'clash' | 'duplicate';
+
+/** A plan with a date, extracted from a meeting (“demo with Acme tomorrow at 1pm”). */
+export interface ScheduledEvent {
+  id: string;
+  meetingId: string;
+  meetingTitle: string;
+  title: string;
+  kind: EventKind;
+  status: EventStatus;
+  /** Epoch ms in the device's time zone, as stated in the meeting. */
+  startAt: number;
+  endAt: number;
+  allDay: boolean;
+  /** True when no end or length was stated and a default length was assumed. */
+  endAssumed: boolean;
+  /** Whether the person recording takes part or has to act. */
+  involvesMe: boolean;
+  owner: string | null;
+  location: string | null;
+  /** Seconds into the recording where it was agreed. */
+  saidAt: number | null;
+  /** Names of the people and organizations involved. */
+  involved: string[];
+  entityIds: string[];
+  /** Set when a later meeting moved or cancelled this plan. */
+  supersededBy: { meetingId: string; meetingTitle: string; status: EventStatus; startAt: number } | null;
+}
+
+export interface ConflictAdvice {
+  summary: string;
+  keyPoints: string[];
+  suggestions: string[];
+}
+
+/** Something the memory noticed across meetings, such as two plans at the same time. */
+export interface Insight {
+  id: string;
+  kind: InsightKind;
+  /** The plan that starts first. */
+  first: ScheduledEvent;
+  second: ScheduledEvent;
+  /** People and organizations involved in both. */
+  sharedNames: string[];
+  /** The model's explanation and suggestions; null until generated or if that failed. */
+  advice: ConflictAdvice | null;
+  createdAt: number;
+}
+
 export interface AppSettings {
+  /** The user's name, so the model can tell which plans and follow-ups are theirs. Empty when not set. */
+  ownerName: string;
   llmProvider: LlmProviderId;
   /** Claude model, used when llmProvider is "claude". */
   model: ClaudeModelId;
@@ -126,6 +186,8 @@ export interface AppSettings {
   apiModel: string;
   /** Model id on the user's server; empty means the first model listed at /v1/models. */
   serverModel: string;
+  /** Context window of the self-hosted model in tokens; longer meetings are condensed in parts to fit. */
+  serverContextTokens: number;
   transcriptionProvider: TranscriptionProviderId;
   /** BCP-47 code such as "en", or "auto" to let the provider detect it. */
   language: string;
@@ -133,4 +195,6 @@ export interface AppSettings {
   keepAudio: boolean;
   /** Base URL of the user's own server, e.g. "http://192.168.1.20:8038"; empty when not set. */
   serverUrl: string;
+  /** When the last encrypted backup was made (or restored from); null when never. */
+  lastBackupAt: number | null;
 }

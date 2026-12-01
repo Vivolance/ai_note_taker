@@ -3,12 +3,14 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { createTestDatabase } from '@/data/__tests__/test-db';
 import { listActionItemsForMeeting, listOpenActionItems } from '@/data/action-items-repo';
 import { initDatabase } from '@/data/db';
-import { createMeeting, getMeeting, getRelatedMeetings, getTranscript } from '@/data/meetings-repo';
+import { createMeeting, deleteMeeting, getMeeting, getRelatedMeetings, getTranscript } from '@/data/meetings-repo';
+import { listEventsForMeeting, listKnownEntities, listOpenInsights } from '@/data/memory-repo';
 import { updateSettings } from '@/data/settings-repo';
 import type { Transcript } from '@/domain/types';
 import { AppError } from '@/lib/errors';
 import { deleteRecording } from '@/services/audio/storage';
-import type { MinutesPromptInput, NormalizedMinutes } from '@/services/llm/prompts';
+import { adviseOnConflict } from '@/services/llm/advice';
+import type { MinutesPromptInput, NormalizedEntity, NormalizedEvent, NormalizedMinutes } from '@/services/llm/prompts';
 import { generateMinutes, type MinutesResult } from '@/services/llm/minutes';
 
 import { processMeeting } from '../process-meeting';
@@ -23,9 +25,11 @@ jest.mock('@/services/transcription', () => ({
   getTranscriptionProvider: () => ({ id: 'deepgram', transcribe: (...args: [string, string, { language: string }]) => mockTranscribe(...args) }),
 }));
 jest.mock('@/services/llm/minutes', () => ({ generateMinutes: jest.fn() }));
+jest.mock('@/services/llm/advice', () => ({ adviseOnConflict: jest.fn() }));
 jest.mock('@/services/audio/storage', () => ({ deleteRecording: jest.fn() }));
 
 const mockedGenerateMinutes = jest.mocked(generateMinutes);
+const mockedAdvise = jest.mocked(adviseOnConflict);
 
 const transcriptOf = (...lines: string[]): Transcript => ({
   provider: 'deepgram',
@@ -50,6 +54,8 @@ const result = (minutes: Partial<NormalizedMinutes>): MinutesResult => ({
     relatedMeetingIds: [],
     resolvedActionItemIds: [],
     continuityNotes: null,
+    entities: [],
+    events: [],
     ...minutes,
   },
 });
@@ -66,6 +72,7 @@ describe('processMeeting', () => {
     mockSecrets = { anthropic: 'sk-ant-test', deepgram: 'dg-test' };
     mockTranscribe.mockReset();
     mockedGenerateMinutes.mockReset();
+    mockedAdvise.mockReset();
     jest.mocked(deleteRecording).mockReset();
     // Failures are logged in development builds; keep test output clean.
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -148,6 +155,8 @@ describe('processMeeting', () => {
       connection: { baseUrl: 'http://192.168.0.60:8038/v1', token: 'tok' },
       label: 'Your server',
       model: '',
+      contextTokens: 16_384,
+      timeoutMs: 30 * 60 * 1000,
     });
     expect(await getMeeting(db, 'm1')).toMatchObject({ status: 'ready', model: 'deepseek-v4-flash' });
   });
@@ -200,6 +209,108 @@ describe('processMeeting', () => {
     await processMeeting(db, 'm1');
     expect(mockTranscribe).toHaveBeenCalledTimes(1);
     expect((await getMeeting(db, 'm1'))?.status).toBe('ready');
+  });
+
+  describe('memory layer', () => {
+    const tomorrow = (hours: number, minutes = 0) => {
+      const date = new Date();
+      date.setDate(date.getDate() + 1);
+      date.setHours(hours, minutes, 0, 0);
+      return date.getTime();
+    };
+    const acme: NormalizedEntity = { existingId: null, name: 'Acme Corp', type: 'organization', aliases: ['Acme'], speakerLabel: null };
+    const planned = (title: string, startAt: number, overrides: Partial<NormalizedEvent> = {}): NormalizedEvent => ({
+      title,
+      kind: 'work',
+      status: 'planned',
+      startAt,
+      endAt: startAt + 60 * 60_000,
+      allDay: false,
+      endAssumed: true,
+      involvesMe: true,
+      owner: null,
+      location: null,
+      saidAt: 12,
+      involved: ['Acme'],
+      supersedesId: null,
+      ...overrides,
+    });
+
+    /** Meeting 1 plans the migration for 1:00 pm tomorrow; meeting 2 plans a demo at 1:05 pm. */
+    async function recordTheClash({ adviceFails = false } = {}) {
+      await record(db, 'm1', Date.now() - 60_000);
+      mockTranscribe.mockResolvedValueOnce(transcriptOf('Acme wants the migration to start tomorrow at 1 pm.'));
+      mockedGenerateMinutes.mockResolvedValueOnce(
+        result({ title: 'Acme sync', entities: [acme], events: [planned('Start migration', tomorrow(13))] }),
+      );
+      await processMeeting(db, 'm1');
+
+      await record(db, 'm2', Date.now());
+      mockTranscribe.mockResolvedValueOnce(transcriptOf('Acme also asked for a demo tomorrow at 1:05.'));
+      mockedGenerateMinutes.mockImplementationOnce(async (input: MinutesPromptInput) => {
+        // The known organization and its upcoming plan are offered so the model can link to them.
+        expect(input.knownEntities.map((entity) => entity.name)).toEqual(['Acme Corp']);
+        expect(input.upcomingEvents.map((event) => event.title)).toEqual(['Start migration']);
+        return result({
+          title: 'Acme follow-up',
+          entities: [{ ...acme, name: 'ACME', existingId: input.knownEntities[0].id }],
+          events: [planned('Demo for Acme', tomorrow(13, 5))],
+        });
+      });
+      if (adviceFails) {
+        mockedAdvise.mockRejectedValueOnce(new AppError('network', 'offline'));
+      } else {
+        mockedAdvise.mockResolvedValueOnce({
+          advice: { summary: 'Both are tomorrow at 1 pm.', keyPoints: ['Acme expects both'], suggestions: ['Move the demo to 2:05 pm'] },
+          inputTokens: 300,
+          outputTokens: 80,
+        });
+      }
+      await processMeeting(db, 'm2');
+    }
+
+    it('links the same organization across meetings and flags the 1:00 vs 1:05 pm clash with advice', async () => {
+      await recordTheClash();
+
+      expect(await listKnownEntities(db)).toHaveLength(1);
+      const [insight, ...others] = await listOpenInsights(db, { now: Date.now() });
+      expect(others).toEqual([]);
+      expect(insight).toMatchObject({
+        kind: 'clash',
+        first: { title: 'Start migration', meetingId: 'm1', meetingTitle: 'Acme sync', involved: ['Acme Corp'] },
+        second: { title: 'Demo for Acme', meetingId: 'm2' },
+        sharedNames: ['Acme Corp'],
+        advice: { suggestions: ['Move the demo to 2:05 pm'] },
+      });
+      expect(mockedAdvise).toHaveBeenCalledTimes(1);
+      expect(mockedAdvise.mock.calls[0][0].first.meeting).toMatchObject({ title: 'Acme sync', summary: expect.any(String) });
+      // Explaining the clash is billed to the meeting that caused it.
+      expect(await getMeeting(db, 'm2')).toMatchObject({ inputTokens: 1300, outputTokens: 280 });
+    });
+
+    it('clears the clash when a later meeting moves a plan, and restores it if that meeting is deleted', async () => {
+      await recordTheClash();
+      const [demo] = await listEventsForMeeting(db, 'm2');
+
+      await record(db, 'm3', Date.now());
+      mockTranscribe.mockResolvedValueOnce(transcriptOf('Let us move the Acme demo to 3 pm.'));
+      mockedGenerateMinutes.mockResolvedValueOnce(
+        result({ title: 'Acme demo moved', entities: [acme], events: [planned('Demo for Acme', tomorrow(15), { supersedesId: demo.id })] }),
+      );
+      await processMeeting(db, 'm3');
+
+      expect(await listOpenInsights(db, { now: Date.now() })).toEqual([]);
+      expect((await listEventsForMeeting(db, 'm2'))[0].supersededBy).toMatchObject({ meetingId: 'm3', startAt: tomorrow(15) });
+
+      await deleteMeeting(db, 'm3');
+      expect((await listOpenInsights(db, { now: Date.now() })).map((insight) => insight.second.title)).toEqual(['Demo for Acme']);
+    });
+
+    it('still saves the minutes when explaining a clash fails', async () => {
+      await recordTheClash({ adviceFails: true });
+      expect((await getMeeting(db, 'm2'))?.status).toBe('ready');
+      expect(await listOpenInsights(db, { now: Date.now() })).toMatchObject([{ kind: 'clash', advice: null }]);
+    });
   });
 
   it('rejects recordings with no speech', async () => {

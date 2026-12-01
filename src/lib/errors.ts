@@ -12,6 +12,9 @@ export type AppErrorCode =
   | 'audio_missing'
   | 'audio_too_large'
   | 'transcript_too_long'
+  | 'context_exceeded'
+  | 'invalid_backup'
+  | 'wrong_passphrase'
   | 'permission_denied'
   | 'unknown';
 

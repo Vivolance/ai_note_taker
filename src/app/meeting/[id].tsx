@@ -8,6 +8,8 @@ import { AudioPlayer, type SeekRequest } from '@/components/meeting/audio-player
 import { KeyPointList } from '@/components/meeting/key-point-list';
 import { isBusy, STATUS_LABELS } from '@/components/meeting/status-badge';
 import { TranscriptView } from '@/components/meeting/transcript-view';
+import { EventRow } from '@/components/memory/event-row';
+import { InsightCard } from '@/components/memory/insight-card';
 import { ThemedText } from '@/components/themed-text';
 import { Banner } from '@/components/ui/banner';
 import { Button } from '@/components/ui/button';
@@ -28,6 +30,7 @@ import {
   getTranscript,
   renameMeeting,
 } from '@/data/meetings-repo';
+import { listEventsForMeeting, listOpenInsights } from '@/data/memory-repo';
 import { useDbQuery } from '@/data/use-db-query';
 import type { Meeting } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
@@ -81,6 +84,12 @@ export default function MeetingScreen() {
   const items = useDbQuery(`items:${id}`, (database) => listActionItemsForMeeting(database, id), ['action_items']).data;
   const resolved = useDbQuery(`resolved:${id}`, (database) => listItemsResolvedBy(database, id), ['action_items']).data;
   const related = useDbQuery(`related:${id}`, (database) => getRelatedMeetings(database, id), ['meetings']).data;
+  const events = useDbQuery(`events:${id}`, (database) => listEventsForMeeting(database, id), ['meetings', 'memory']).data;
+  const insights = useDbQuery(
+    `insights:${id}`,
+    (database) => listOpenInsights(database, { now: Date.now(), meetingId: id }),
+    ['meetings', 'memory'],
+  ).data;
   const seriesId = meeting?.seriesId ?? null;
   const series = useDbQuery(
     `series:${seriesId}`,
@@ -111,12 +120,15 @@ export default function MeetingScreen() {
   const relatedOutsideSeries = (related ?? []).filter((entry) => !seriesOthers.some((other) => other.id === entry.id));
 
   const share = () =>
-    void Share.share({ title: meeting.title, message: minutesToMarkdown(meeting, items ?? []) }).catch(() => undefined);
+    void Share.share({ title: meeting.title, message: minutesToMarkdown(meeting, items ?? [], events ?? []) }).catch(
+      () => undefined,
+    );
+  const clashingIds = new Set((insights ?? []).flatMap((insight) => [insight.first.id, insight.second.id]));
 
   const regenerate = () =>
     Alert.alert(
       'Regenerate minutes?',
-      'The transcript is reused (no new transcription cost). Action items from this meeting will be recreated.',
+      'The transcript is reused (no new transcription cost). Action items and plans from this meeting will be recreated.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Regenerate', onPress: () => startProcessing(db, meeting.id) },
@@ -203,6 +215,14 @@ export default function MeetingScreen() {
           </Section>
         ) : null}
 
+        {insights && insights.length > 0 ? (
+          <Section title="Heads-up">
+            {insights.map((insight) => (
+              <InsightCard key={insight.id} insight={insight} />
+            ))}
+          </Section>
+        ) : null}
+
         {detail && detail.keyPoints.length > 0 ? (
           <Section title="Key points">
             <KeyPointList
@@ -217,6 +237,16 @@ export default function MeetingScreen() {
             <Card>
               {items.map((item) => (
                 <ActionItemRow key={item.id} item={item} />
+              ))}
+            </Card>
+          </Section>
+        ) : null}
+
+        {events && events.length > 0 ? (
+          <Section title="Schedule">
+            <Card>
+              {events.map((event) => (
+                <EventRow key={event.id} event={event} clash={clashingIds.has(event.id)} />
               ))}
             </Card>
           </Section>

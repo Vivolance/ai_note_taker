@@ -1,9 +1,10 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Banner } from '@/components/ui/banner';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { OptionList } from '@/components/ui/option-list';
 import { Section } from '@/components/ui/section';
@@ -14,7 +15,9 @@ import { updateSettings } from '@/data/settings-repo';
 import type { ClaudeModelId, LlmProviderId } from '@/domain/types';
 import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
-import { listModels } from '@/services/llm/openai-compatible';
+import { toUserMessage } from '@/lib/errors';
+import { findModelCard } from '@/services/llm/chat-completions';
+import { listModelCards, listModels } from '@/services/llm/openai-compatible';
 import { apiLabel, findApiPreset } from '@/services/llm/providers';
 import { resolveCompatibleEndpoint } from '@/services/llm/target';
 import { parseServerUrl } from '@/services/server/url';
@@ -54,9 +57,108 @@ export function ModelProviderSection() {
             placeholder="Auto-detect"
             helper="Leave blank to use the first model your server lists."
           />
+          <ContextSizeField />
         </>
       ) : null}
     </Section>
+  );
+}
+
+const MIN_CONTEXT = 2_048;
+const MAX_CONTEXT = 2_000_000;
+
+/**
+ * The self-hosted model's context window, so long meetings are condensed in
+ * parts instead of being cut off. Servers that report it (vLLM) override it.
+ */
+function ContextSizeField() {
+  const db = useSQLiteContext();
+  const theme = useTheme();
+  const settings = useSettings();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const save = () => {
+    if (draft === null) return;
+    const value = Number.parseInt(draft.replace(/[^\d]/g, ''), 10);
+    if (!Number.isFinite(value) || value < MIN_CONTEXT || value > MAX_CONTEXT) {
+      setError('Enter a number of tokens between 2,048 and 2,000,000, e.g. 32768.');
+      return;
+    }
+    setError(null);
+    setDraft(null);
+    if (value !== settings.serverContextTokens) void updateSettings(db, { serverContextTokens: value });
+  };
+
+  const checkServer = async () => {
+    setChecking(true);
+    setError(null);
+    setNote(null);
+    try {
+      const endpoint = await resolveCompatibleEndpoint(db, settings, 'server');
+      const card = findModelCard(await listModelCards(endpoint), settings.serverModel);
+      if (!card) {
+        setNote(
+          settings.serverModel
+            ? `Your server doesn’t list “${settings.serverModel}”. Check the model name above.`
+            : 'Your server lists no chat models.',
+        );
+      } else if (!card.contextTokens) {
+        setNote(`Your server doesn’t report the context size of ${card.id}. Enter it here.`);
+      } else {
+        const value = Math.min(Math.max(card.contextTokens, MIN_CONTEXT), MAX_CONTEXT);
+        setDraft(null);
+        if (value !== settings.serverContextTokens) await updateSettings(db, { serverContextTokens: value });
+        setNote(
+          `Your server reports ${card.contextTokens.toLocaleString()} tokens for ${card.id}. Mething checks this before each meeting, so it stays right if you change it on the server.`,
+        );
+      }
+    } catch (checkError) {
+      setError(toUserMessage(checkError));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <View style={styles.field}>
+      <TextField
+        label="Context size (tokens)"
+        value={draft ?? String(settings.serverContextTokens)}
+        onChangeText={(text) => {
+          setDraft(text);
+          setError(null);
+          setNote(null);
+        }}
+        onEndEditing={save}
+        keyboardType="number-pad"
+        returnKeyType="done"
+        helper="vLLM reports this itself (--max-model-len) and Mething uses that. For other servers, enter the context length (Ollama: num_ctx; llama.cpp: -c). Longer meetings are condensed in parts to fit."
+      />
+      <View style={styles.row}>
+        <Button
+          compact
+          variant="secondary"
+          icon="search"
+          label="Check server"
+          loading={checking}
+          disabled={!settings.serverUrl}
+          onPress={() => void checkServer()}
+        />
+      </View>
+      {note ? (
+        <ThemedText type="caption" themeColor="textSecondary">
+          {note}
+        </ThemedText>
+      ) : null}
+      {error ? (
+        <ThemedText type="caption" style={{ color: theme.danger }}>
+          {error}
+        </ThemedText>
+      ) : null}
+    </View>
   );
 }
 
@@ -167,4 +269,6 @@ function ApiServiceSettings() {
 
 const styles = StyleSheet.create({
   gap: { gap: Spacing.three },
+  field: { gap: Spacing.two },
+  row: { flexDirection: 'row' },
 });

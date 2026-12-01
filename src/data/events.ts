@@ -2,7 +2,7 @@
  * Minimal change-notification bus. Repositories call `notifyChange` after a
  * write and `useDbQuery` re-runs any query that depends on those channels.
  */
-export type DataChannel = 'meetings' | 'action_items' | 'settings' | 'secrets';
+export type DataChannel = 'meetings' | 'action_items' | 'memory' | 'settings' | 'secrets';
 
 type Listener = (changed: ReadonlySet<DataChannel>) => void;
 

@@ -12,10 +12,12 @@ import type {
 } from '@/domain/types';
 import { newId } from '@/lib/id';
 import type { AskContextMeeting, NormalizedMinutes } from '@/services/llm/prompts';
+import type { MeetingMemory } from '@/services/memory/meeting-memory';
 import { containsCjk, toFtsQuery } from '@/services/memory/text';
 import { parseTermVector } from '@/services/memory/vectors';
 
 import { notifyChange } from './events';
+import { pruneOrphanEntities, writeMeetingMemory } from './memory-repo';
 
 interface MeetingRow {
   id: string;
@@ -197,8 +199,10 @@ export async function deleteMeeting(db: SQLiteDatabase, id: string): Promise<str
   await db.withExclusiveTransactionAsync(async (txn) => {
     await txn.runAsync('DELETE FROM meeting_search WHERE meeting_id = ?', id);
     await txn.runAsync('DELETE FROM meetings WHERE id = ?', id);
+    // Its plans and mentions are gone (cascade); drop people no other meeting mentions.
+    await pruneOrphanEntities(txn);
   });
-  notifyChange('meetings', 'action_items');
+  notifyChange('meetings', 'action_items', 'memory');
   return row?.audio_uri ?? null;
 }
 
@@ -299,6 +303,8 @@ export interface SaveMinutesInput {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** People and plans for the memory layer. */
+  memory?: MeetingMemory;
 }
 
 /** Persists generated minutes and all derived memory in one atomic transaction. */
@@ -345,8 +351,8 @@ export async function saveMinutes(db: SQLiteDatabase, input: SaveMinutesInput): 
     await txn.runAsync('DELETE FROM action_items WHERE meeting_id = ?', meetingId);
     for (const item of minutes.actionItems) {
       await txn.runAsync(
-        `INSERT INTO action_items (id, meeting_id, text, owner, due_date, priority, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`,
+        `INSERT INTO action_items (id, meeting_id, text, owner, due_date, priority, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
         newId(),
         meetingId,
         item.text,
@@ -354,14 +360,16 @@ export async function saveMinutes(db: SQLiteDatabase, input: SaveMinutesInput): 
         item.dueDate,
         item.priority,
         now,
+        now,
       );
     }
 
     // Close earlier follow-ups that this meeting showed were completed.
     for (const itemId of minutes.resolvedActionItemIds) {
       await txn.runAsync(
-        `UPDATE action_items SET status = 'done', completed_at = ?, resolved_by_meeting_id = ?
+        `UPDATE action_items SET status = 'done', completed_at = ?, updated_at = ?, resolved_by_meeting_id = ?
           WHERE id = ? AND status = 'open' AND meeting_id != ?`,
+        now,
         now,
         meetingId,
         itemId,
@@ -403,9 +411,24 @@ export async function saveMinutes(db: SQLiteDatabase, input: SaveMinutesInput): 
       searchBody,
       meetingId,
     );
+
+    if (input.memory) await writeMeetingMemory(txn, meetingId, input.memory, now);
   });
 
-  notifyChange('meetings', 'action_items');
+  notifyChange('meetings', 'action_items', 'memory');
+}
+
+/** Adds tokens spent after the minutes (e.g. explaining a clash) to the meeting's usage. */
+export async function addMeetingUsage(db: SQLiteDatabase, id: string, inputTokens: number, outputTokens: number): Promise<void> {
+  await db.runAsync(
+    `UPDATE meetings SET input_tokens = COALESCE(input_tokens, 0) + ?, output_tokens = COALESCE(output_tokens, 0) + ?,
+       updated_at = ? WHERE id = ?`,
+    inputTokens,
+    outputTokens,
+    Date.now(),
+    id,
+  );
+  notifyChange('meetings');
 }
 
 export async function searchMeetingIds(db: SQLiteDatabase, ftsQuery: string, limit: number): Promise<string[]> {

@@ -3,12 +3,15 @@ import { z } from 'zod';
 import { AppError } from '@/lib/errors';
 
 import {
+  assertNotTruncated,
   buildChatRequestBody,
   chatHttpError,
-  completionOutput,
+  ContextExceededError,
+  findModelCard,
   isFormatRejection,
   parseChatCompletionBody,
   parseJsonContent,
+  parseModelCards,
   parseModelIds,
 } from '../chat-completions';
 import { AskOutputSchema } from '../schemas';
@@ -117,26 +120,22 @@ describe('parseJsonContent', () => {
     expect(parseJsonContent('<think>{"draft":1}</think>\n```json\n{"answer":"yes"}\n```', schema)).toEqual({ answer: 'yes' });
   });
 
-  it('returns null for invalid or off-schema output', () => {
+  it('repairs small slips but returns null for unusable output', () => {
+    expect(parseJsonContent('{"answer": 42}', schema)).toEqual({ answer: '42' });
     expect(parseJsonContent('no json here', schema)).toBeNull();
-    expect(parseJsonContent('{"answer": 42}', schema)).toBeNull();
+    expect(parseJsonContent('{"unrelated": true}', schema)).toBeNull();
     expect(parseJsonContent('{"answer": "unterminated', schema)).toBeNull();
   });
 });
 
-describe('completionOutput', () => {
-  const base = { model: 'm', inputTokens: 0, outputTokens: 0 };
+describe('assertNotTruncated', () => {
+  const base = { model: 'm', inputTokens: 0, outputTokens: 0, content: '{"answer":"x' };
 
   it('reports a truncated reply', () => {
-    expect(() =>
-      completionOutput({ ...base, content: '{"answer":"x', finishReason: 'length' }, AskOutputSchema, 'Groq'),
-    ).toThrow(new AppError('output_truncated', 'Groq cut the reply off. Try again, or use a model with a larger context.'));
-  });
-
-  it('reports output that does not match the schema', () => {
-    expect(() =>
-      completionOutput({ ...base, content: '{"answer":"x"}', finishReason: 'stop' }, AskOutputSchema, 'Groq'),
-    ).toThrow(/Groq replied in an unexpected format/);
+    expect(() => assertNotTruncated({ ...base, finishReason: 'length' }, 'Groq')).toThrow(
+      new AppError('output_truncated', 'Groq cut the reply off. Try again, or use a model with a larger context.'),
+    );
+    expect(() => assertNotTruncated({ ...base, finishReason: 'stop' }, 'Groq')).not.toThrow();
   });
 });
 
@@ -149,6 +148,86 @@ describe('parseModelIds', () => {
     expect(parseModelIds(json)).toEqual(['gpt-chat-1', 'gpt-chat-mini']);
     expect(parseModelIds({ data: [] })).toEqual([]);
     expect(parseModelIds(null)).toEqual([]);
+  });
+});
+
+describe('parseModelCards', () => {
+  it('reads the context window from vLLM, OpenRouter, Groq and LM Studio model cards', () => {
+    const json = {
+      object: 'list',
+      data: [
+        { id: 'deepseek-r1', object: 'model', owned_by: 'vllm', root: '/models/deepseek', max_model_len: 32_768 },
+        { id: 'or-model', context_length: 131_072 },
+        { id: 'groq-model', context_window: 8_192 },
+        { id: 'lms-model', max_context_length: 4_096 },
+        { id: 'plain-model' },
+        { id: 'odd-model', max_model_len: '32k' },
+      ],
+    };
+    expect(parseModelCards(json)).toEqual([
+      { id: 'deepseek-r1', contextTokens: 32_768 },
+      { id: 'or-model', contextTokens: 131_072 },
+      { id: 'groq-model', contextTokens: 8_192 },
+      { id: 'lms-model', contextTokens: 4_096 },
+      { id: 'plain-model', contextTokens: null },
+      { id: 'odd-model', contextTokens: null },
+    ]);
+  });
+});
+
+describe('findModelCard', () => {
+  const cards = [
+    { id: 'deepseek-r1', contextTokens: 32_768 },
+    { id: 'qwen3', contextTokens: 40_960 },
+  ];
+
+  it('finds the configured model, or the first one when none is set', () => {
+    expect(findModelCard(cards, 'qwen3')?.contextTokens).toBe(40_960);
+    expect(findModelCard(cards, '  ')?.id).toBe('deepseek-r1');
+    expect(findModelCard([], '')).toBeNull();
+  });
+
+  it('matches a single served model even under another name, but never guesses between several', () => {
+    expect(findModelCard([cards[0]], 'DeepSeek-R1-Distill-Qwen-32B')?.id).toBe('deepseek-r1');
+    expect(findModelCard(cards, 'llama')).toBeNull();
+  });
+});
+
+describe('context overflow', () => {
+  it('recognizes vLLM, OpenAI, llama.cpp and LM Studio errors, with the limit when given', () => {
+    const vllm =
+      '{"object":"error","message":"This model\'s maximum context length is 16384 tokens. However, your request has 20313 input tokens. Please reduce the length of the input messages.","type":"BadRequestError","param":null,"code":400}';
+    const vllmV1 =
+      '{"object":"error","message":"The decoder prompt (length 20313) is longer than the maximum model length of 16384. Make sure that `max_model_len` is no smaller than the number of text tokens.","code":400}';
+    const llamaCpp =
+      '{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":5000,"n_ctx":4096}}';
+    const lmStudio =
+      '{"error":"Trying to keep the first 5000 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough."}';
+
+    for (const [body, limit] of [
+      [vllm, 16_384],
+      [vllmV1, 16_384],
+      [llamaCpp, 4_096],
+      [lmStudio, 4_096],
+    ] as const) {
+      const error = chatHttpError(400, body, 'Your server');
+      expect(error).toBeInstanceOf(ContextExceededError);
+      expect(error).toMatchObject({ code: 'context_exceeded', contextTokens: limit });
+    }
+    expect(chatHttpError(400, vllm, 'Your server').message).toBe(
+      'Your server can’t take this much text at once (its limit is 16,384 tokens). Use a model with a larger context, or raise the context length on your server.',
+    );
+  });
+
+  it('is not a request-format rejection, so the request is not resent in a simpler format', () => {
+    const error = chatHttpError(400, '{"error":{"message":"maximum context length exceeded"}}', 'X');
+    expect(error).toMatchObject({ code: 'context_exceeded', contextTokens: null });
+    expect(isFormatRejection(400, error)).toBe(false);
+  });
+
+  it('leaves other errors that mention the context alone', () => {
+    expect(chatHttpError(400, '{"error":{"message":"context must be a string"}}', 'X').code).toBe('provider_error');
+    expect(chatHttpError(500, '{"error":{"message":"maximum context length is 4096"}}', 'X').code).toBe('provider_error');
   });
 });
 
@@ -170,8 +249,8 @@ describe('chatHttpError', () => {
   });
 
   it('includes the provider’s message for other failures', () => {
-    expect(chatHttpError(400, '{"object":"error","message":"maximum context length exceeded"}', 'Your server').message).toBe(
-      'Your server returned HTTP 400: maximum context length exceeded',
+    expect(chatHttpError(400, '{"object":"error","message":"temperature must be at most 2"}', 'Your server').message).toBe(
+      'Your server returned HTTP 400: temperature must be at most 2',
     );
     expect(chatHttpError(502, 'Bad gateway', 'Your server').message).toBe('Your server returned HTTP 502.');
     expect(chatHttpError(429, '', 'OpenRouter').code).toBe('rate_limited');

@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { AppError } from '@/lib/errors';
 
+import { parseModelJson, type RepairOptions } from './json-repair';
+
 /*
  * OpenAI-compatible chat completions: OpenAI, Gemini, DeepSeek, OpenRouter,
  * Groq, Mistral, and self-hosted vLLM, Ollama, LM Studio, llama.cpp… Pure:
@@ -34,6 +36,22 @@ function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
   const json: Record<string, unknown> = { ...z.toJSONSchema(schema) };
   delete json.$schema;
   return json;
+}
+
+/** A plain-text request (no JSON), e.g. to condense part of a long transcript. */
+export function buildChatTextBody(
+  request: { model: string; system: string; user: string },
+  level: CompatLevel = 0,
+): Record<string, unknown> {
+  return {
+    model: request.model,
+    stream: true,
+    ...(level === 0 ? { stream_options: { include_usage: true } } : {}),
+    messages: [
+      { role: 'system', content: request.system },
+      { role: 'user', content: request.user },
+    ],
+  };
 }
 
 export function buildChatRequestBody(request: ChatJsonRequest, level: CompatLevel = 0): Record<string, unknown> {
@@ -135,54 +153,129 @@ export function parseChatCompletionBody(body: string, label: string): ChatComple
   return result;
 }
 
-/** Finds the JSON object in a model reply and validates it. Returns null when it doesn't fit the schema. */
-export function parseJsonContent<T>(content: string, schema: z.ZodType<T>): T | null {
-  // Some providers leave the model's reasoning inline instead of in a separate field.
-  const text = content.replace(/<think>[\s\S]*?<\/think>/g, '');
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end < start) return null;
-  try {
-    const parsed = schema.safeParse(JSON.parse(text.slice(start, end + 1)));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+/**
+ * Finds the JSON object in a model reply (skipping inline reasoning and prose)
+ * and fits it to the schema. Returns null when too little of it matches.
+ */
+export function parseJsonContent<T>(content: string, schema: z.ZodType<T>, options?: RepairOptions): T | null {
+  const parsed = parseModelJson(content, schema, options);
+  return parsed.ok ? parsed.value : null;
 }
 
-/** Turns a finished completion into validated output, or a user-presentable error. */
-export function completionOutput<T>(completion: ChatCompletion, schema: z.ZodType<T>, label: string): T {
+/** Throws when the model ran out of room; a retry would be cut off the same way. */
+export function assertNotTruncated(completion: ChatCompletion, label: string): void {
   if (completion.finishReason === 'length') {
     throw new AppError('output_truncated', `${label} cut the reply off. Try again, or use a model with a larger context.`);
   }
-  const output = parseJsonContent(completion.content, schema);
-  if (!output) {
-    throw new AppError(
-      'invalid_model_output',
-      `${label} replied in an unexpected format. Try again, or use a model that supports structured output.`,
-    );
-  }
-  return output;
 }
 
-const ModelListSchema = z.object({ data: z.array(z.object({ id: z.string().min(1) })) });
+export function invalidOutputError(label: string): AppError {
+  return new AppError(
+    'invalid_model_output',
+    `${label} replied in an unexpected format twice. Try again, or use a model that supports structured output.`,
+  );
+}
+
+/** Appended to the request when a reply couldn't be used, so the retry knows what to fix. */
+export function repairInstruction(reason: string): string {
+  return `Your previous reply could not be used because ${reason}. Reply again with only one JSON object that matches the schema, with every field present. No other text.`;
+}
+
+/** A model a `/models` endpoint lists, with its context window when the server reports one. */
+export interface ModelCard {
+  id: string;
+  contextTokens: number | null;
+}
+
+const ModelListSchema = z.object({ data: z.array(z.looseObject({ id: z.string().min(1) })) });
 /** Embedding, speech, image and other models that can't write minutes. */
 const NON_CHAT_MODEL = /embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|sora|davinci|babbage|rerank/i;
+/**
+ * Where servers put the context window in a model card: vLLM `max_model_len`,
+ * OpenRouter `context_length`, Groq `context_window`, LM Studio `max_context_length`.
+ */
+const CONTEXT_FIELDS = ['max_model_len', 'context_length', 'context_window', 'max_context_length'] as const;
+
+function positiveInteger(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/** Chat-capable models from a `/models` response, in the provider's order. */
+export function parseModelCards(json: unknown): ModelCard[] {
+  const parsed = ModelListSchema.safeParse(json);
+  if (!parsed.success) return [];
+  return parsed.data.data
+    .filter((model) => !NON_CHAT_MODEL.test(model.id))
+    .map((model) => ({
+      id: model.id,
+      contextTokens: CONTEXT_FIELDS.map((field) => positiveInteger(model[field])).find((value) => value !== null) ?? null,
+    }));
+}
 
 /** Chat-capable model ids from a `/models` response, in the provider's order. */
 export function parseModelIds(json: unknown): string[] {
-  const parsed = ModelListSchema.safeParse(json);
-  return parsed.success ? parsed.data.data.map((model) => model.id).filter((id) => !NON_CHAT_MODEL.test(id)) : [];
+  return parseModelCards(json).map((model) => model.id);
+}
+
+/**
+ * The card for `model`, or for the model the server would use when none is
+ * set (the first one). A server that serves a single model under another name
+ * still matches.
+ */
+export function findModelCard(cards: ModelCard[], model: string): ModelCard | null {
+  const wanted = model.trim();
+  if (!wanted) return cards[0] ?? null;
+  return cards.find((card) => card.id === wanted) ?? (cards.length === 1 ? cards[0] : null);
+}
+
+/** The request was longer than the model's context window. */
+export class ContextExceededError extends AppError {
+  /** The model's context window in tokens, when the server said. */
+  readonly contextTokens: number | null;
+
+  constructor(label: string, contextTokens: number | null) {
+    super(
+      'context_exceeded',
+      `${label} can’t take this much text at once${contextTokens ? ` (its limit is ${contextTokens.toLocaleString()} tokens)` : ''}. ` +
+        'Use a model with a larger context, or raise the context length on your server.',
+    );
+    this.name = 'ContextExceededError';
+    this.contextTokens = contextTokens;
+  }
+}
+
+const CONTEXT_OVERFLOW =
+  /maximum (?:context|model) length|context (?:length|window|size)[^.]*(?:exceed|not enough|too (?:long|small))|exceeds? (?:the )?(?:available )?context|longer than the maximum model length/i;
+const CONTEXT_LIMIT = [
+  /maximum (?:context|model) length (?:is|of) (\d+)/i, // vLLM, OpenAI
+  /context length of (?:only )?(\d+)/i, // LM Studio
+];
+
+/** Recognizes "prompt too long" errors from vLLM, llama.cpp, LM Studio and OpenAI, with the limit when given. */
+export function contextOverflow(detail: string | null, json: unknown): { contextTokens: number | null } | null {
+  if (!detail || !CONTEXT_OVERFLOW.test(detail)) return null;
+  for (const pattern of CONTEXT_LIMIT) {
+    const match = pattern.exec(detail);
+    if (match) return { contextTokens: Number(match[1]) };
+  }
+  // llama.cpp: {"error":{"type":"exceed_context_size_error","n_ctx":4096,...}}
+  const error = json && typeof json === 'object' ? (json as Record<string, unknown>).error : null;
+  const nCtx = error && typeof error === 'object' ? positiveInteger((error as Record<string, unknown>).n_ctx) : null;
+  return { contextTokens: nCtx };
 }
 
 /** Maps an HTTP error from an OpenAI-compatible API into an AppError. */
 export function chatHttpError(status: number, body: string, label: string): AppError {
   let detail: string | null = null;
+  let json: unknown = null;
   try {
-    detail = extractErrorMessage(JSON.parse(body));
+    json = JSON.parse(body);
+    detail = extractErrorMessage(json);
   } catch {
     // Not JSON.
   }
+  const overflow = status === 400 || status === 413 || status === 422 ? contextOverflow(detail ?? body.slice(0, 500), json) : null;
+  if (overflow) return new ContextExceededError(label, overflow.contextTokens);
   // Gemini reports a bad key as HTTP 400.
   if (status === 401 || status === 403 || (detail && /api[ _-]?key/i.test(detail))) {
     return new AppError('invalid_api_key', `${label} rejected the API key or access token. Check it in Settings.`);

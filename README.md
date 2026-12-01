@@ -5,9 +5,10 @@ An iOS and Android app (Expo / React Native, TypeScript) that records meetings, 
 - **Summary, key points and decisions.** The most important points are highlighted, and tapping a timestamp plays the audio from that moment.
 - **Follow-ups.** Action items with owner, due date and priority, collected in a **Follow-ups** tab.
 - **Memory across meetings.** Similar meetings are detected and grouped into a series. Earlier open follow-ups are closed automatically when a later meeting shows they're done.
+- **People, plans and clashes.** People, organizations and projects are recognized across meetings. Plans with a time ("demo with Acme tomorrow at 1:05") are tracked, and plans from different meetings that collide are flagged with suggestions.
 - **Ask.** Questions about any past meeting are answered from compact memories, not full transcripts.
 
-Everything is stored on the device in SQLite. API keys stay in the iOS Keychain or Android Keystore.
+Everything is stored on the device in SQLite, and can be saved as an **encrypted backup** file you keep yourself. API keys stay in the iOS Keychain or Android Keystore.
 
 ---
 
@@ -90,15 +91,26 @@ Then add testers in App Store Connect → TestFlight. Internal testers (up to 10
 
 ## 4. Using the app
 
-1. **Settings:** paste the Deepgram or OpenAI key and pick the meeting language (`en`, `zh`, `multi` for mixed-language meetings, `auto` to detect). Then choose the model that writes the minutes: Claude, another AI service, or a self-hosted model.
+1. **Settings:** enter **Your name** (so the AI can tell which plans are yours), paste the Deepgram or OpenAI key and pick the meeting language (`en`, `zh`, `multi` for mixed-language meetings, `auto` to detect). Then choose the model that writes the minutes: Claude, another AI service, or a self-hosted model.
 2. **Record:** optionally enter a title, then tap **Start recording**. Recording continues with the screen locked. Tap **Stop & process**.
 3. The meeting moves through *Transcribing…* and *Writing minutes…*. If anything fails (no network, wrong key), it shows **Retry**. Every stage can be resumed, and a retry never pays for transcription twice.
-4. **Follow-ups** lists every open action item across meetings, overdue first. Tick an item to close it.
-5. **Ask** answers questions such as “What did we decide about the budget?” and links to the meetings it used.
+4. **Follow-ups** shows schedule **clashes** first, then plans **coming up** in the next 14 days, then every open action item across meetings, overdue first. Tick an item to close it, or dismiss a clash. The tab badge counts open items and clashes.
+5. Each meeting page shows its **Schedule** (plans it made, and whether a later meeting moved or cancelled them) and a **Heads-up** for any clash.
+6. **Ask** answers questions such as “What did we decide about the budget?” or “What have I agreed to do tomorrow?” and links to the meetings it used.
 
 Long-press a meeting title or use **Rename** to rename it. **Share** exports the minutes as Markdown.
 
 > Make sure everyone in a meeting agrees to it being recorded. Laws on recording consent vary by country.
+
+### Backing up
+
+Your meetings live only on the phone, so back them up: **Settings → Backup**.
+
+1. **Choose a backup passphrase** (at least 10 characters) and type it twice. Keep it in a password manager: a backup can't be opened without it, and nobody can reset it.
+2. **Back up now** encrypts everything (meetings, transcripts, minutes, follow-ups, people, plans and settings) into one `.mething` file and opens the share sheet. Save it to Google Drive, Files or email. Later backups on this phone don't ask for the passphrase again.
+3. **Restore from a backup** on a new or reset phone: pick the file and enter its passphrase. The restore replaces everything on the phone. API keys aren't in backups, so enter them again in Settings.
+
+How it's protected: the key comes from your passphrase through scrypt (N = 2¹⁶, r = 8, p = 1), and the file is encrypted with AES-256-GCM on the phone, so whoever stores the file can't read it. The file's header (date, meeting count, scrypt salt) is readable but tamper-proof. Audio isn't included. Backups made by a newer app version can't be restored into an older one. Backing up is manual for now, and **Settings → Backup** shows when you last did it.
 
 ### Connecting to your own server
 
@@ -134,7 +146,14 @@ The app makes two kinds of model call: one per meeting, which writes the minutes
 | **Another AI service** | Pick OpenAI, Google Gemini, DeepSeek, OpenRouter, Groq or Mistral, or **Other** with the API base URL of any OpenAI-compatible service (the part before `/chat/completions`, e.g. `https://api.together.xyz/v1`). Paste the API key, then type a model id or tap **Load models**. |
 | **Self-hosted model** | Set up **Server connection** as above. Leave **Model** blank to use the first model your server lists, or tap **Load models**. `/v1` is added to the server address. |
 
-Every option except Claude uses the OpenAI chat completions format (`/chat/completions`, `/models`). The app asks for JSON matching the minutes schema with `response_format: json_schema`. If a provider rejects that, the app retries with JSON mode and then with a plain request, and it validates the reply either way. Models with structured output give the most reliable results. Replies are streamed so that long summaries don't hit the phone's network idle timeout. For Ollama, raise the context length (`OLLAMA_CONTEXT_LENGTH`) so that long transcripts aren't cut off.
+Every option except Claude uses the OpenAI chat completions format (`/chat/completions`, `/models`). The app asks for JSON matching the minutes schema with `response_format: json_schema`. If a provider rejects that, the app retries with JSON mode and then with a plain request, and it validates the reply either way. Models with structured output give the most reliable results. Replies are streamed so that long summaries don't hit the phone's network idle timeout.
+
+#### Self-hosted models (e.g. DeepSeek on your PC)
+
+- **Context size.** vLLM reports each model's context length (`--max-model-len`) at `/v1/models`, and the app reads it before every meeting, so nothing needs setting. Tap **Check server** under **Context size (tokens)** to see what it reports. For servers that don't report it, set the field to the server's context length: `num_ctx` for Ollama, `-c` for llama.cpp. The default is 16,384. If the server still refuses a prompt as too long (its token count is exact, the app's is an estimate), the app condenses more and tries once more. About a quarter of it (at most 8,192 tokens) is kept free for the reply and for a reasoning model's thinking. A meeting that doesn't fit is condensed in parts: each part becomes notes that keep timestamps, speakers, decisions, commitments and plans, and the minutes are written from the notes. With 16k that happens for meetings longer than about an hour; with 32k, about two hours. The minimum is about 4k.
+- **Replies are repaired, then retried once.** Self-hosted models often wrap the JSON in reasoning (`<think>…</think>`, or only the closing tag with R1-style templates), Markdown or prose, or slip on details: `"High"` for `"high"`, a number as text, `key_points` for `keyPoints`, a missing list, key points as plain strings. These are fixed against the schema, and one bad item doesn't discard the rest of a list. If a reply still misses most of the schema, the request is retried once with a note saying what was wrong.
+- **Time limit.** A request to your server may take up to 30 minutes, to allow for slow GPUs.
+- **Larger models extract more reliably.** A small distilled model may miss a plan or follow-up that a large one catches; **Regenerate** reruns a meeting with the current model.
 
 Transcription always uses Deepgram or OpenAI, whichever model writes the minutes.
 
@@ -152,18 +171,34 @@ Speech-to-text (Deepgram / OpenAI) ──► transcript segments (with speakers)
 Compact transcript ─► find ≤3 similar past meetings (TF-IDF cosine on-device)
    │                     └─ their 60-word digests + their open follow-ups
    ▼
-Claude (structured output, one request)
-   ├─ title, summary, key points (+timestamps), decisions, action items, open questions
+Model (structured output, one request)      ◄── known people named in the transcript (≤30)
+   ├─ title, summary, key points (+timestamps),     + upcoming plans (≤15), picked locally
+   │  decisions, action items, open questions
    ├─ topics (reusing your existing tag vocabulary), participants
    ├─ 60-word memory digest
-   └─ which earlier meetings it continues / which earlier follow-ups are now done
+   ├─ which earlier meetings it continues / which earlier follow-ups are now done
+   └─ people & organizations, and plans with exact times (new / moves / cancels)
    │
    ▼  local
 Index: term vector + topics + FTS5 search ─► links, series, auto-closed follow-ups
+Memory: entity resolution ─► people; plans ─► clash check against all current plans
+   │
+   ▼  only if a clash was found
+Model (small request) ─► explanation, key points, suggestions
    │
    ▼
 Delete audio (default) ─► keep minutes + transcript
 ```
+
+### People, plans and clashes
+
+The memory layer keeps three things next to the minutes, all on the phone:
+
+- **Entities:** people, organizations and projects, with the names they're known by (`Acme`, `Acme Pte Ltd` and `ACME` are one organization). Before each meeting is summarized, the app finds the known entities named in the transcript and gives the model just those, with short refs, so it reuses them instead of creating duplicates. Anything the model doesn't link is matched by normalized name; only an unambiguous match merges, because a wrong merge would mix two people's plans.
+- **Plans (events):** anything with a date that a meeting agreed or changed, resolved to exact local times ("tomorrow at 1:05" said in a meeting on 30 Nov becomes 1 Dec 13:05). Meetings and work with no stated length are assumed to take 1 hour, and the app says so. A later meeting that moves or cancels a plan adds a new record that replaces it instead of editing it, so history is kept and deleting that later meeting restores the original plan.
+- **Clashes (insights):** after each meeting, its plans are compared with every other current plan. Two plans clash when their times overlap and they share a person or organization, or both need you. Near-simultaneous plans with similar titles are flagged as a possible duplicate instead. This check is deterministic code, so it costs no tokens and doesn't miss a 5-minute overlap between plans from different meetings. Only when a clash is found does the model get a small request (the two plans and their meetings' notes) to explain it and suggest options. That cost is added to the meeting's token count.
+
+Deadlines and all-day plans never clash. Clashes disappear on their own when either plan is moved, cancelled or over, or when you dismiss them.
 
 ### Keeping token use low
 
@@ -199,15 +234,16 @@ src/
   app/                      Expo Router screens (files here are routes)
     (tabs)/                 Meetings · Record · Follow-ups · Ask · Settings
     meeting/[id].tsx        Meeting minutes page
-  components/               UI components (ui/ = generic, meeting/ = feature)
+  components/               UI components (ui/ = generic, meeting/ and memory/ = feature)
   config/constants.ts       Models, prices, memory thresholds, defaults
-  data/                     SQLite schema and migrations, repositories, secure key storage, query hook
+  data/                     SQLite schema and migrations, repositories (meetings, follow-ups, memory), secure key storage, query hook
   domain/types.ts           Core types
   services/
     pipeline/               Orchestrates record → transcribe → summarize → index
     transcription/          Provider interface + Deepgram / OpenAI implementations
     llm/                    Claude client, OpenAI-compatible client (AI services, self-hosted), provider choice, prompts, zod output schemas
-    memory/                 Tokenizer, term vectors, similarity, retrieval, transcript compaction
+    memory/                 Tokenizer, term vectors, similarity, retrieval, transcript compaction, entity resolution, clash detection
+    backup/                 Encrypted backup file format (pure: scrypt, header, AES-GCM via an injected cipher) and backup/restore
     server/                 Your own server: address parsing and diagnostics, authenticated fetch with timeout
     audio/, export/         Recording options and file storage, Markdown export
   lib/                      Time, errors, ids, cost helpers
@@ -216,7 +252,8 @@ src/
 Notes on the design:
 
 - **Layering.** Screens call services and repositories. Services don't import UI. Pure logic (memory, prompts, parsers) has no native imports and is unit-tested in `__tests__/` folders.
-- **Data integrity.** Migrations are versioned with `PRAGMA user_version`, foreign keys cascade, and the minutes and their derived memory are saved in one exclusive transaction.
+- **Data integrity.** Migrations are versioned with `PRAGMA user_version`, foreign keys cascade, and the minutes and their derived memory (people, plans) are saved in one exclusive transaction. Whether a plan or clash still applies is worked out when it's read, so nothing goes stale.
+- **Ready for sync.** Every record has a UUID and a last-changed time, and every deletion leaves a row in `tombstones`, so a later backup or multi-device sync can replay changes without a schema redesign.
 - **Untrusted data is validated.** Speech-to-text responses, Claude output and stored JSON are all checked with zod. User text is quoted before it reaches FTS queries or prompt tags.
 - **Errors.** Every failure becomes an `AppError` with a user-safe message and is stored on the meeting with a Retry action. Meetings interrupted by an app kill are recovered on the next launch.
 - **Secrets.** Keys live in SecureStore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`) and are never logged or written to SQLite.
@@ -226,4 +263,5 @@ Notes on the design:
 - **API keys live on each phone.** That's fine for a private app used by a trusted team. Before wider distribution, put a small backend in front of the Claude and speech-to-text APIs so keys never ship to devices.
 - If the app is force-closed during upload or summarization, that step stops. The meeting shows **Retry** on the next launch.
 - Very long meetings in OpenAI mode are limited to 25 MB (~1.5 h). Use Deepgram for longer ones.
-- Possible additions: import audio files, sync or backup across devices, calendar integration for titles and attendees, on-device speech-to-text (whisper.cpp) behind the existing `TranscriptionProvider` interface.
+- Backups are manual, and the whole database is held in memory while it's encrypted, which is fine for thousands of meetings. Automatic backup to your own server would reuse the same encrypted file.
+- Possible additions: import audio files, automatic backup or sync across devices, calendar integration for titles and attendees, on-device speech-to-text (whisper.cpp) behind the existing `TranscriptionProvider` interface.

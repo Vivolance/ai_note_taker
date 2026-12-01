@@ -1,4 +1,4 @@
-import type { ActionItem, Meeting } from '@/domain/types';
+import type { ActionItem, Meeting, ScheduledEvent } from '@/domain/types';
 
 import { minutesToMarkdown } from '../markdown';
 
@@ -56,5 +56,31 @@ describe('minutesToMarkdown', () => {
     expect(markdown).toContain('- [x] Book room');
     expect(markdown).toContain('## Open questions\n- Who owns vendor comms?');
     expect(markdown).toContain('Participants: Sam');
+    expect(markdown).not.toContain('## Schedule');
+  });
+
+  it('lists the meeting’s plans, striking through ones changed later', () => {
+    const plan: ScheduledEvent = {
+      id: 'e1',
+      meetingId: meeting.id,
+      meetingTitle: meeting.title,
+      title: 'Start migration',
+      kind: 'work',
+      status: 'planned',
+      startAt: new Date(2026, 11, 2, 13).getTime(),
+      endAt: new Date(2026, 11, 2, 14).getTime(),
+      allDay: false,
+      endAssumed: true,
+      involvesMe: true,
+      owner: null,
+      location: null,
+      saidAt: null,
+      involved: ['Acme Corp'],
+      entityIds: ['acme'],
+      supersededBy: null,
+    };
+    const moved = { ...plan, id: 'e2', title: 'Demo', supersededBy: { meetingId: 'm9', meetingTitle: 'Later', status: 'planned' as const, startAt: 0 } };
+    const markdown = minutesToMarkdown(meeting, [], [plan, moved]);
+    expect(markdown).toMatch(/## Schedule\n- .+: Start migration \(with Acme Corp\)\n- ~~.+: Demo~~ \(with Acme Corp, moved later\)/);
   });
 });

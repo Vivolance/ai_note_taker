@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 
 import { ApiKeyField } from '@/components/settings/api-key-field';
+import { BackupSection } from '@/components/settings/backup-section';
 import { ModelProviderSection } from '@/components/settings/model-provider';
 import { ServerConnectionSection } from '@/components/settings/server-connection';
 import { ThemedText } from '@/components/themed-text';
@@ -26,6 +27,7 @@ export default function SettingsScreen() {
   const db = useSQLiteContext();
   const settings = useSettings();
   const [language, setLanguage] = useState<string | null>(null);
+  const [ownerName, setOwnerName] = useState<string | null>(null);
   const storage = useDbQuery(
     'storage',
     async (database) => ({ ...(await getStorageStats(database)), audioBytes: recordingsSizeBytes() }),
@@ -42,6 +44,12 @@ export default function SettingsScreen() {
     const value = (language ?? settings.language).trim().toLowerCase();
     if (value && value !== settings.language) void updateSettings(db, { language: value });
     setLanguage(null);
+  };
+
+  const saveOwnerName = () => {
+    const value = (ownerName ?? settings.ownerName).trim().slice(0, 80);
+    if (value !== settings.ownerName) void updateSettings(db, { ownerName: value });
+    setOwnerName(null);
   };
 
   const deleteAllAudio = () =>
@@ -65,6 +73,20 @@ export default function SettingsScreen() {
 
   return (
     <Screen title="Settings">
+      <Section title="About you">
+        <TextField
+          label="Your name"
+          value={ownerName ?? settings.ownerName}
+          onChangeText={setOwnerName}
+          onEndEditing={saveOwnerName}
+          placeholder="e.g. Elson Chan"
+          autoCorrect={false}
+          textContentType="name"
+          returnKeyType="done"
+          helper="Helps the AI tell which plans and follow-ups are yours, so clashes in your schedule are caught. Stored only on this phone."
+        />
+      </Section>
+
       <ServerConnectionSection />
 
       <Section title="Speech to text">
@@ -131,11 +153,14 @@ export default function SettingsScreen() {
         </Card>
       </Section>
 
+      <BackupSection />
+
       <Section title="Privacy">
         <ThemedText type="small" themeColor="textSecondary">
-          Meetings are stored only on this device. Audio is sent to your speech-to-text provider for transcription,
-          and transcripts are sent to {minutesRecipient} to write the minutes. API keys are kept in the iOS Keychain or
-          Android Keystore. Make sure everyone in a meeting agrees to it being recorded.
+          Meetings are stored only on this device, and in backups you save yourself, encrypted with your passphrase.
+          Audio is sent to your speech-to-text provider for transcription, and transcripts are sent to{' '}
+          {minutesRecipient} to write the minutes. API keys are kept in the iOS Keychain or Android Keystore. Make sure
+          everyone in a meeting agrees to it being recorded.
         </ThemedText>
       </Section>
     </Screen>
