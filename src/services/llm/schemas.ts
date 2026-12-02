@@ -22,19 +22,23 @@ export const MinutesOutputSchema = z.object({
   actionItems: z.array(
     z.object({
       text: z.string().describe('Concrete follow-up, starting with a verb.'),
-      owner: z.string().nullable(),
+      owner: z.string().nullable().describe('A name, only when the words say who will do it.'),
+      ownerSpeaker: z.string().nullable().describe('Speaker label of whoever took it on in their own words, when owner is null.'),
       dueDate: z.string().nullable().describe('YYYY-MM-DD, only if a deadline was stated.'),
       priority,
     }),
   ),
   openQuestions: z.array(z.string()),
   topics: z.array(z.string()).describe('2-6 short lowercase tags.'),
-  participants: z.array(
-    z.object({
-      speakerLabel: z.string().nullable(),
-      name: z.string(),
-    }),
-  ),
+  participants: z
+    .array(
+      z.object({
+        speakerLabel: z.string().nullable(),
+        name: z.string(),
+        evidence: z.string().describe('Where the transcript shows it, e.g. "addressed as Priya at 00:01".'),
+      }),
+    )
+    .describe('Who speaker labels probably are, only where the transcript shows it.'),
   memoryDigest: z.string().describe('At most 60 words of dense facts for later retrieval.'),
   relatedMeetingRefs: z.array(z.string()),
   resolvedActionItemRefs: z.array(z.string()),

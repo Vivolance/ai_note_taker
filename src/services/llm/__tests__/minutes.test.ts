@@ -86,6 +86,10 @@ describe('generateMinutes with a small-context model', () => {
     const parts = mockedText.mock.calls.length;
     expect(parts).toBeGreaterThan(1);
     expect(mockedText.mock.calls[0][1].user).toContain(`<transcript_part number="1" of="${parts}">`);
+    // Each part gets a word limit, so the notes together fit the minutes request.
+    const words = mockedText.mock.calls.map((call) => Number(/at most (\d+) words\.$/.exec(call[1].user)?.[1]));
+    expect(new Set(words).size).toBe(1);
+    expect(words[0] * parts).toBeLessThan(4_096 - 1_024);
     const finalPrompt = mockedStructured.mock.calls[0][1].user;
     expect(finalPrompt).toContain('<transcript_notes>');
     expect(finalPrompt).toContain('[00:00] S1: notes for 1');

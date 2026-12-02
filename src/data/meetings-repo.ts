@@ -7,10 +7,13 @@ import type {
   MeetingStatus,
   MinutesDetail,
   RelatedMeeting,
+  SpeakerAnswer,
+  SpeakerAnswers,
   TermVector,
   Transcript,
 } from '@/domain/types';
 import { newId } from '@/lib/id';
+import { resolveOwner } from '@/lib/speakers';
 import type { AskContextMeeting, NormalizedMinutes } from '@/services/llm/prompts';
 import type { MeetingMemory } from '@/services/memory/meeting-memory';
 import { containsCjk, toFtsQuery } from '@/services/memory/text';
@@ -37,6 +40,7 @@ interface MeetingRow {
   model: string | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  speakers_json: string | null;
   updated_at: number;
   topics: string | null;
 }
@@ -47,8 +51,23 @@ const MinutesDetailSchema = z.object({
   ),
   decisions: z.array(z.string()),
   openQuestions: z.array(z.string()),
-  participants: z.array(z.object({ speakerLabel: z.string().nullable(), name: z.string() })),
+  participants: z.array(
+    // Minutes saved before suggestions carried their evidence have none.
+    z.object({ speakerLabel: z.string().nullable(), name: z.string(), evidence: z.string().nullable().default(null) }),
+  ),
 });
+
+const SpeakerAnswersSchema = z.record(z.string(), z.object({ name: z.string(), isMe: z.boolean() }));
+
+function parseSpeakers(json: string | null): SpeakerAnswers {
+  if (!json) return {};
+  try {
+    const result = SpeakerAnswersSchema.safeParse(JSON.parse(json));
+    return result.success ? result.data : {};
+  } catch {
+    return {};
+  }
+}
 
 const TranscriptSegmentsSchema = z.array(
   z.object({ start: z.number(), end: z.number(), speaker: z.string().nullable(), text: z.string() }),
@@ -87,6 +106,7 @@ function toMeeting(row: MeetingRow): Meeting {
     model: row.model,
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
+    speakers: parseSpeakers(row.speakers_json),
     updatedAt: row.updated_at,
   };
 }
@@ -347,16 +367,21 @@ export async function saveMinutes(db: SQLiteDatabase, input: SaveMinutesInput): 
       );
     }
 
-    // Regenerating replaces this meeting's own action items.
+    // Regenerating replaces this meeting's own action items. Voices the user already named keep their names.
+    const answers = parseSpeakers(
+      (await txn.getFirstAsync<{ speakers_json: string | null }>('SELECT speakers_json FROM meetings WHERE id = ?', meetingId))
+        ?.speakers_json ?? null,
+    );
     await txn.runAsync('DELETE FROM action_items WHERE meeting_id = ?', meetingId);
     for (const item of minutes.actionItems) {
       await txn.runAsync(
-        `INSERT INTO action_items (id, meeting_id, text, owner, due_date, priority, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+        `INSERT INTO action_items (id, meeting_id, text, owner, owner_speaker, due_date, priority, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
         newId(),
         meetingId,
         item.text,
-        item.owner,
+        resolveOwner(item.owner, item.ownerSpeaker, answers),
+        item.ownerSpeaker,
         item.dueDate,
         item.priority,
         now,
@@ -416,6 +441,37 @@ export async function saveMinutes(db: SQLiteDatabase, input: SaveMinutesInput): 
   });
 
   notifyChange('meetings', 'action_items', 'memory');
+}
+
+/**
+ * Records who a voice is ("Who's who"), or forgets it with null. Tasks that
+ * voice took on get that name as their owner at once; no model call is needed.
+ * Several labels may get the same name: voice separation sometimes splits one
+ * person in two.
+ */
+export async function setSpeakerAnswer(
+  db: SQLiteDatabase,
+  meetingId: string,
+  label: string,
+  answer: SpeakerAnswer | null,
+): Promise<void> {
+  const now = Date.now();
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const row = await txn.getFirstAsync<{ speakers_json: string | null }>('SELECT speakers_json FROM meetings WHERE id = ?', meetingId);
+    if (!row) return;
+    const speakers: Record<string, SpeakerAnswer> = { ...parseSpeakers(row.speakers_json) };
+    if (answer) speakers[label] = answer;
+    else delete speakers[label];
+    await txn.runAsync('UPDATE meetings SET speakers_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(speakers), now, meetingId);
+    await txn.runAsync(
+      'UPDATE action_items SET owner = ?, updated_at = ? WHERE meeting_id = ? AND owner_speaker = ?',
+      answer?.name ?? null,
+      now,
+      meetingId,
+      label,
+    );
+  });
+  notifyChange('meetings', 'action_items');
 }
 
 /** Adds tokens spent after the minutes (e.g. explaining a clash) to the meeting's usage. */

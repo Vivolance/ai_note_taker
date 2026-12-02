@@ -4,8 +4,9 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Radius, Spacing } from '@/constants/theme';
-import type { Participant, TranscriptSegment } from '@/domain/types';
+import type { SpeakerAnswers, TranscriptSegment } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
+import { speakerName } from '@/lib/speakers';
 import { formatClock } from '@/lib/time';
 
 const PAGE_SIZE = 40;
@@ -34,18 +35,16 @@ export function toTurns(segments: readonly TranscriptSegment[]): Turn[] {
 
 interface TranscriptViewProps {
   segments: readonly TranscriptSegment[];
-  participants: readonly Participant[];
+  /** Names the user gave the voices; the others show as "Speaker 2". */
+  speakers: SpeakerAnswers;
   /** Seconds referenced by key points; matching turns are highlighted. */
   highlightTimes: readonly number[];
 }
 
-export function TranscriptView({ segments, participants, highlightTimes }: TranscriptViewProps) {
+export function TranscriptView({ segments, speakers, highlightTimes }: TranscriptViewProps) {
   const theme = useTheme();
   const [visible, setVisible] = useState(PAGE_SIZE);
   const turns = toTurns(segments);
-  const names = new Map(
-    participants.flatMap((participant) => (participant.speakerLabel ? [[participant.speakerLabel, participant.name]] : [])),
-  );
   const isHighlighted = (turn: Turn) =>
     highlightTimes.some((time) => time >= Math.floor(turn.start) && time <= Math.ceil(Math.max(turn.end, turn.start + 1)));
 
@@ -53,7 +52,7 @@ export function TranscriptView({ segments, participants, highlightTimes }: Trans
     <View style={styles.list}>
       {turns.slice(0, visible).map((turn) => {
         const highlighted = isHighlighted(turn);
-        const speaker = turn.speaker ? (names.get(turn.speaker) ?? turn.speaker) : null;
+        const speaker = turn.speaker ? speakerName(turn.speaker, speakers) : null;
         return (
           <View
             key={`${turn.start}-${turn.speaker}`}

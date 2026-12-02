@@ -38,9 +38,25 @@ export interface KeyPoint {
   at: number | null;
 }
 
+/** What the user said about one voice in a meeting ("Who's who"). */
+export interface SpeakerAnswer {
+  name: string;
+  /** The voice is the person using the app. */
+  isMe: boolean;
+}
+
+/** Speaker label ("S2") → the user's answer, for one meeting. Labels mean nothing across meetings. */
+export type SpeakerAnswers = Readonly<Record<string, SpeakerAnswer>>;
+
+/**
+ * Who a voice probably is, as the model read it from the transcript. A
+ * suggestion: names the user confirms are stored on the meeting (`speakers`).
+ */
 export interface Participant {
   speakerLabel: string | null;
   name: string;
+  /** Where the transcript shows it, e.g. "addressed as Priya at 00:01". */
+  evidence: string | null;
 }
 
 /** The structured part of the minutes that is stored as one JSON column. */
@@ -71,6 +87,8 @@ export interface Meeting {
   model: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Who the voices are, as the user said ("Who's who"). Kept when the minutes are regenerated. */
+  speakers: SpeakerAnswers;
   updatedAt: number;
 }
 
@@ -90,7 +108,10 @@ export interface ActionItem {
   id: string;
   meetingId: string;
   text: string;
+  /** A name said in the meeting, or the name the user gave the voice that took it on. */
   owner: string | null;
+  /** The voice that took it on ("I'll do it") when no name said who; its owner comes from "Who's who". */
+  ownerSpeaker: string | null;
   /** ISO date (YYYY-MM-DD) or null. */
   dueDate: string | null;
   priority: Priority;

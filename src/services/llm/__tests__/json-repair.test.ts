@@ -78,7 +78,7 @@ describe('parseModelJson', () => {
       { text: 'Budget is fine', importance: 'medium', timestamp: null },
     ]);
     expect(minutes.decisions).toEqual(['Start migration', 'Demo at 1:05']);
-    expect(minutes.actionItems).toEqual([{ text: 'Send plan', owner: null, dueDate: null, priority: 'low' }]);
+    expect(minutes.actionItems).toEqual([{ text: 'Send plan', owner: null, ownerSpeaker: null, dueDate: null, priority: 'low' }]);
     expect(minutes).toMatchObject({ openQuestions: [], entities: [], relatedMeetingRefs: [], continuityNotes: null });
     expect(minutes.events[0]).toMatchObject({
       kind: 'meeting',

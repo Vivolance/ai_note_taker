@@ -51,12 +51,12 @@ const output = (overrides: Partial<MinutesOutput> = {}): MinutesOutput => ({
   ],
   decisions: ['Approve budget', ''],
   actionItems: [
-    { text: 'Update forecast', owner: ' Sam ', dueDate: '2026-12-04', priority: 'high' },
-    { text: 'Book room', owner: '', dueDate: 'next week', priority: 'low' },
+    { text: 'Update forecast', owner: ' Sam ', ownerSpeaker: null, dueDate: '2026-12-04', priority: 'high' },
+    { text: 'Book room', owner: '', ownerSpeaker: null, dueDate: 'next week', priority: 'low' },
   ],
   openQuestions: [],
   topics: ['Apollo', '#Budget', 'apollo', 'Q1 Planning'],
-  participants: [{ speakerLabel: 'S1', name: 'Sam' }],
+  participants: [{ speakerLabel: 'S1', name: 'Sam', evidence: 'says their name at 00:02' }],
   memoryDigest: 'Apollo budget approved; Sam updates forecast by Dec 4.',
   relatedMeetingRefs: ['M1', 'M9'],
   resolvedActionItemRefs: ['a1', 'A7'],
@@ -121,6 +121,57 @@ describe('buildMinutesPrompt', () => {
     expect(text).toContain('<event ref="V1" when="2026-12-01 13:00-14:00" with="Acme Corp">Migration kickoff</event>');
     expect(refs.entities.get('E1')).toBe('uuid-entity-1');
     expect(refs.events.get('V1')).toBe('uuid-event-1');
+  });
+
+  it('passes on the names the user confirmed for voices, and nothing when there are none', () => {
+    const { text } = buildMinutesPrompt({
+      ...baseInput,
+      speakers: { S1: { name: 'Elson', isMe: true }, S2: { name: 'Priya', isMe: false } },
+    });
+    expect(text).toContain('<speakers confirmed_by="user">\nS1: Elson (the user, who recorded this meeting)\nS2: Priya\n</speakers>');
+    expect(buildMinutesPrompt(baseInput).text).not.toContain('<speakers');
+  });
+});
+
+describe('normalizeMinutes: who owns a task', () => {
+  const { refs } = buildMinutesPrompt(baseInput);
+  const owners = (actionItems: MinutesOutput['actionItems']) =>
+    normalizeMinutes(output({ actionItems }), refs, null, meetingDate).actionItems.map(({ owner, ownerSpeaker }) => [owner, ownerSpeaker]);
+  const task = (owner: string | null, ownerSpeaker: string | null) => ({ text: 'Send it', owner, ownerSpeaker, dueDate: null, priority: 'medium' as const });
+
+  it('keeps a name said in the meeting, and the voice only when no name says who', () => {
+    expect(owners([task('Priya', null), task(null, 's2'), task('Priya', 'S2'), task(null, 'nobody')])).toEqual([
+      ['Priya', null],
+      [null, 'S2'],
+      ['Priya', null],
+      [null, null],
+    ]);
+  });
+
+  it('treats a speaker label written as the owner as a voice, not a name', () => {
+    expect(owners([task('S3', null), task('Speaker 4', null)])).toEqual([
+      [null, 'S3'],
+      [null, 'S4'],
+    ]);
+  });
+
+  it('keeps speaker suggestions with their evidence, and drops ones that only repeat the label', () => {
+    const { participants } = normalizeMinutes(
+      output({
+        participants: [
+          { speakerLabel: 's2', name: 'Priya', evidence: ' addressed as Priya at 00:01 ' },
+          { speakerLabel: 'S3', name: 'S3', evidence: '' },
+          { speakerLabel: null, name: 'Marcus', evidence: '' },
+        ],
+      }),
+      refs,
+      null,
+      meetingDate,
+    );
+    expect(participants).toEqual([
+      { speakerLabel: 'S2', name: 'Priya', evidence: 'addressed as Priya at 00:01' },
+      { speakerLabel: null, name: 'Marcus', evidence: null },
+    ]);
   });
 });
 
@@ -210,8 +261,8 @@ describe('normalizeMinutes', () => {
     expect(minutes.keyPoints).toEqual([{ text: 'Budget approved', importance: 'high', at: 75 }]);
     expect(minutes.decisions).toEqual(['Approve budget']);
     expect(minutes.actionItems).toEqual([
-      { text: 'Update forecast', owner: 'Sam', dueDate: '2026-12-04', priority: 'high' },
-      { text: 'Book room', owner: null, dueDate: null, priority: 'low' },
+      { text: 'Update forecast', owner: 'Sam', ownerSpeaker: null, dueDate: '2026-12-04', priority: 'high' },
+      { text: 'Book room', owner: null, ownerSpeaker: null, dueDate: null, priority: 'low' },
     ]);
     expect(minutes.continuityNotes).toBeNull();
   });

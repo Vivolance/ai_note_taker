@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, View } from 're
 import { ActionItemRow } from '@/components/meeting/action-item-row';
 import { AudioPlayer, type SeekRequest } from '@/components/meeting/audio-player';
 import { KeyPointList } from '@/components/meeting/key-point-list';
+import { SpeakerList } from '@/components/meeting/speaker-list';
 import { isBusy, STATUS_LABELS } from '@/components/meeting/status-badge';
 import { TranscriptView } from '@/components/meeting/transcript-view';
 import { EventRow } from '@/components/memory/event-row';
@@ -30,11 +31,13 @@ import {
   getTranscript,
   renameMeeting,
 } from '@/data/meetings-repo';
-import { listEventsForMeeting, listOpenInsights } from '@/data/memory-repo';
+import { listEventsForMeeting, listOpenInsights, listPeopleInMeeting } from '@/data/memory-repo';
 import { useDbQuery } from '@/data/use-db-query';
 import type { Meeting } from '@/domain/types';
+import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
 import { estimateCostUsd, formatUsd } from '@/lib/cost';
+import { summarizeSpeakers } from '@/lib/speakers';
 import { formatDuration, formatMeetingDate } from '@/lib/time';
 import { deleteRecording, recordingExists } from '@/services/audio/storage';
 import { minutesToMarkdown } from '@/services/export/markdown';
@@ -96,11 +99,10 @@ export default function MeetingScreen() {
     (database) => (seriesId ? getSeriesMeetings(database, seriesId) : Promise.resolve([])),
     ['meetings'],
   ).data;
-  const transcript = useDbQuery(
-    `transcript:${id}:${showTranscript}`,
-    (database) => (showTranscript ? getTranscript(database, id) : Promise.resolve(null)),
-    ['meetings'],
-  );
+  // Loaded up front: "Who's who" shows a few lines from each voice.
+  const transcript = useDbQuery(`transcript:${id}`, (database) => getTranscript(database, id), ['meetings']);
+  const people = useDbQuery(`people:${id}`, (database) => listPeopleInMeeting(database, id), ['meetings', 'memory']).data;
+  const settings = useSettings();
 
   if (meetingQuery.status === 'loading') {
     return <ActivityIndicator style={styles.loading} />;
@@ -118,6 +120,14 @@ export default function MeetingScreen() {
   const hasAudio = recordingExists(meeting.audioUri);
   const seriesOthers = (series ?? []).filter((entry) => entry.id !== meeting.id);
   const relatedOutsideSeries = (related ?? []).filter((entry) => !seriesOthers.some((other) => other.id === entry.id));
+  const voices = summarizeSpeakers(transcript.data?.segments ?? []);
+  const waiting = new Map<string, number>();
+  for (const item of items ?? []) {
+    if (item.ownerSpeaker && !item.owner && item.status === 'open') {
+      waiting.set(item.ownerSpeaker, (waiting.get(item.ownerSpeaker) ?? 0) + 1);
+    }
+  }
+  const play = hasAudio ? (seconds: number) => setSeekRequest({ seconds, nonce: Date.now() }) : undefined;
 
   const share = () =>
     void Share.share({ title: meeting.title, message: minutesToMarkdown(meeting, items ?? [], events ?? []) }).catch(
@@ -242,6 +252,24 @@ export default function MeetingScreen() {
           </Section>
         ) : null}
 
+        {detail && voices.length > 0 ? (
+          <Section title="Who's speaking">
+            <ThemedText type="small" themeColor="textSecondary">
+              Speech to text tells voices apart but not who they are. Tap a voice to say who it is.
+            </ThemedText>
+            <SpeakerList
+              meetingId={meeting.id}
+              voices={voices}
+              answers={meeting.speakers}
+              suggestions={detail.participants}
+              people={people ?? []}
+              ownerName={settings.ownerName}
+              waiting={waiting}
+              onPlay={play}
+            />
+          </Section>
+        ) : null}
+
         {events && events.length > 0 ? (
           <Section title="Schedule">
             <Card>
@@ -278,12 +306,6 @@ export default function MeetingScreen() {
           </Section>
         ) : null}
 
-        {detail && detail.participants.length > 0 ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            Participants: {detail.participants.map((participant) => participant.name).join(', ')}
-          </ThemedText>
-        ) : null}
-
         {seriesOthers.length > 0 ? (
           <Section title={`In this series (${seriesOthers.length + 1})`}>
             <Card>
@@ -315,7 +337,7 @@ export default function MeetingScreen() {
               transcript.data ? (
                 <TranscriptView
                   segments={transcript.data.segments}
-                  participants={detail?.participants ?? []}
+                  speakers={meeting.speakers}
                   highlightTimes={(detail?.keyPoints ?? []).flatMap((point) =>
                     point.importance === 'high' && point.at !== null ? [point.at] : [],
                   )}

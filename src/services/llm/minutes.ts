@@ -5,7 +5,7 @@ import { AppError } from '@/lib/errors';
 import { estimateTokens } from '@/services/memory/transcript';
 
 import { ContextExceededError } from './chat-completions';
-import { fitsContext, replyReserve, splitTranscript } from './context-budget';
+import { fitsContext, notesWordLimit, replyReserve, splitTranscript } from './context-budget';
 import { detectContextTokens, requestChatText } from './openai-compatible';
 import {
   buildMinutesPrompt,
@@ -57,9 +57,10 @@ function raiseContextAdvice(budget: ContextBudget): string {
 /**
  * Makes the minutes prompt fit a small context window: while it doesn't fit,
  * the transcript (or the notes from the previous round) is split into parts
- * and each part is condensed into notes by the same model. Notes keep
- * timestamps, speakers, decisions, commitments and plans, so the minutes
- * written from them lose little.
+ * and each part is condensed into notes by the same model, with a word limit
+ * so the notes together fit. Notes keep timestamps, speaker labels and the
+ * lines that show who a speaker is, decisions, commitments and plans, so the
+ * minutes written from them lose little.
  */
 async function fitToContext(
   input: MinutesPromptInput,
@@ -80,6 +81,9 @@ async function fitToContext(
     );
   }
 
+  // What the notes may take up in the minutes request.
+  const roomTokens = contextTokens - replyReserve(contextTokens) - fixedTokens;
+
   let current = input;
   for (let round = 0; ; round += 1) {
     const promptTokens = minutesOverhead() + estimateTokens(buildMinutesPrompt(current).text);
@@ -94,11 +98,12 @@ async function fitToContext(
     }
 
     const parts = splitTranscript(current.transcript, partTokens);
+    const maxWords = notesWordLimit(roomTokens, parts.length);
     const notes: string[] = [];
     for (const [index, part] of parts.entries()) {
       const result = await requestChatText(target, {
         system: NOTES_SYSTEM_PROMPT,
-        user: buildNotesPrompt(part, index, parts.length, input.meetingDate),
+        user: buildNotesPrompt(part, index, parts.length, input.meetingDate, maxWords),
       });
       notes.push(result.text);
       usage.inputTokens += result.inputTokens;
