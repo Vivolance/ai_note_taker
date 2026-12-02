@@ -29,6 +29,8 @@ export const Icons = {
   star: { ios: 'star.fill', android: 'star' },
   lock: { ios: 'lock.fill', android: 'lock' },
   restore: { ios: 'clock.arrow.circlepath', android: 'restore' },
+  decision: { ios: 'checkmark.seal', android: 'verified' },
+  question: { ios: 'questionmark.circle', android: 'help' },
 } as const satisfies Record<string, PlatformSymbol>;
 
 export type IconName = keyof typeof Icons;

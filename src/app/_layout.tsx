@@ -7,7 +7,7 @@ import { StyleSheet, useColorScheme, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
-import { Spacing } from '@/constants/theme';
+import { Colors, Spacing } from '@/constants/theme';
 import { DATABASE_NAME, initDatabase } from '@/data/db';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -30,7 +30,16 @@ export default function RootLayout() {
         <HideSplash />
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="meeting/[id]" options={{ title: '', headerBackTitle: 'Back' }} />
+          <Stack.Screen
+            name="meeting/[id]"
+            options={{
+              title: '',
+              headerBackTitle: 'Back',
+              // Same colour as the page, without a divider, so the header doesn't read as an empty bar.
+              headerStyle: { backgroundColor: Colors[scheme === 'dark' ? 'dark' : 'light'].background },
+              headerShadowVisible: false,
+            }}
+          />
         </Stack>
       </SQLiteProvider>
     </ThemeProvider>

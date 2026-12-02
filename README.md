@@ -124,7 +124,7 @@ Then add testers in App Store Connect → TestFlight. Internal testers (up to 10
 5. Each meeting page shows its **Schedule** (plans it made, and whether a later meeting moved or cancelled them) and a **Heads-up** for any clash. Under **Who's speaking**, tap a voice to say who it is; follow-ups waiting for a name are flagged there. If you kept the audio, tap one of the voice's lines to hear it.
 6. **Ask** answers questions such as “What did we decide about the budget?” or “What have I agreed to do tomorrow?” and links to the meetings it used.
 
-Long-press a meeting title or use **Rename** to rename it. **Share** exports the minutes as Markdown.
+Tap a meeting's title (or the pencil next to it) to rename it, then tap **Done**. The share button at the top right sends the minutes as text to any app.
 
 > Make sure everyone in a meeting agrees to it being recorded. Laws on recording consent vary by country.
 

@@ -50,6 +50,8 @@ Field guidance:
 - entities: the people, organizations and projects that matter, including participants. If one is in known_entities, set ref to its ref (match nicknames and short forms too); otherwise null. Set speakerLabel only as in participants.
 - events: plans with a date made or changed in this meeting: meetings, work sessions, deadlines. Include plans pencilled in but not confirmed, with tentative true. Resolve relative dates and times ("tomorrow 1pm", "next Friday morning") against the meeting date and start time. startTime and endTime are 24-hour HH:MM; leave endTime and durationMinutes null unless a time or length was stated. involved uses names exactly as in entities. involvesMe is true when the person recording (recorded_by, if given) takes part or has to act, or when that is unclear. change is "new" for a new plan, even one at a similar time to an upcoming event; use "moves", "cancels" or "repeats" with existingEventRef only when the transcript clearly reschedules, cancels or restates that upcoming event.
 
+In the text people read (summary, keyPoints, decisions, actionItems text, openQuestions), write dates the way a person would ("Thursday, Dec 10"), never as YYYY-MM-DD. The date fields (dueDate, events) stay in their formats.
+
 Write in the language that dominates the transcript.`;
 
 export const NOTES_SYSTEM_PROMPT = `You condense one part of a long meeting transcript into short notes for whoever writes the minutes from them.
