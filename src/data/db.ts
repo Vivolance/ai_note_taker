@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export const DATABASE_NAME = 'mething.db';
+export const DATABASE_NAME = 'writ.db';
 
 /**
  * Append-only list of schema migrations. Never edit a shipped migration;

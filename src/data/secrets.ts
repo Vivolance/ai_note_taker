@@ -9,12 +9,12 @@ import { notifyChange } from './events';
 export type SecretName = 'anthropic' | 'llm' | 'deepgram' | 'openai' | 'server';
 
 const STORE_KEYS: Record<SecretName, string> = {
-  anthropic: 'mething.api_key.anthropic',
+  anthropic: 'writ.api_key.anthropic',
   /** Key for the OpenAI-compatible AI service chosen for minutes (llmProvider "api"). */
-  llm: 'mething.api_key.llm',
-  deepgram: 'mething.api_key.deepgram',
-  openai: 'mething.api_key.openai',
-  server: 'mething.server_token',
+  llm: 'writ.api_key.llm',
+  deepgram: 'writ.api_key.deepgram',
+  openai: 'writ.api_key.openai',
+  server: 'writ.server_token',
 };
 
 const OPTIONS: SecureStore.SecureStoreOptions = {
@@ -38,7 +38,7 @@ export async function getSecretStatus(): Promise<Record<SecretName, boolean>> {
   return Object.fromEntries(names.map((name, index) => [name, Boolean(values[index])])) as Record<SecretName, boolean>;
 }
 
-const BACKUP_KEY = 'mething.backup_key';
+const BACKUP_KEY = 'writ.backup_key';
 
 /** The backup key derived from the user's passphrase, with its scrypt parameters (JSON). Never leaves this phone. */
 export async function getBackupKeyRecord(): Promise<string | null> {

@@ -18,7 +18,7 @@ export async function summarizeDatabase(db: SQLiteDatabase): Promise<DatabaseSum
 
 /**
  * Checks a decrypted snapshot before it replaces the live database: intact,
- * made by Mething, and not from a newer app version whose schema this one
+ * made by Writ, and not from a newer app version whose schema this one
  * can't read. Older snapshots are fine; restoring runs the newer migrations.
  */
 export async function checkSnapshot(snapshot: SQLiteDatabase): Promise<DatabaseSummary> {
@@ -28,11 +28,11 @@ export async function checkSnapshot(snapshot: SQLiteDatabase): Promise<DatabaseS
   }
   const version = (await snapshot.getFirstAsync<{ user_version: number }>('PRAGMA user_version'))?.user_version ?? 0;
   if (version > SCHEMA_VERSION) {
-    throw new AppError('invalid_backup', 'This backup was made by a newer version of Mething. Update the app, then restore it.');
+    throw new AppError('invalid_backup', 'This backup was made by a newer version of Writ. Update the app, then restore it.');
   }
   const meetingsTable = await snapshot.getFirstAsync(
     "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'meetings'",
   );
-  if (version < 1 || !meetingsTable) throw new AppError('invalid_backup', 'This file isn’t a Mething backup.');
+  if (version < 1 || !meetingsTable) throw new AppError('invalid_backup', 'This file isn’t a Writ backup.');
   return summarizeDatabase(snapshot);
 }

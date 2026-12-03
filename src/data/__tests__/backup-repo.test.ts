@@ -28,7 +28,7 @@ describe('summarizeDatabase', () => {
 });
 
 describe('checkSnapshot', () => {
-  it('accepts an intact Mething database', async () => {
+  it('accepts an intact Writ database', async () => {
     await addMeeting('a');
     await expect(checkSnapshot(db)).resolves.toEqual({ schemaVersion: SCHEMA_VERSION, meetings: 1 });
   });
@@ -42,14 +42,14 @@ describe('checkSnapshot', () => {
     await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
     await expect(checkSnapshot(db)).rejects.toMatchObject({
       code: 'invalid_backup',
-      message: expect.stringMatching(/newer version of Mething/),
+      message: expect.stringMatching(/newer version of Writ/),
     });
   });
 
-  it('refuses a database that is not Mething’s', async () => {
+  it('refuses a database that is not Writ’s', async () => {
     const other = createTestDatabase();
     await other.execAsync('CREATE TABLE notes (id TEXT)');
-    await expect(checkSnapshot(other)).rejects.toThrow('This file isn’t a Mething backup.');
+    await expect(checkSnapshot(other)).rejects.toThrow('This file isn’t a Writ backup.');
     other.closeSync();
   });
 });

@@ -1,294 +1,180 @@
-# Mething: meeting recorder with AI minutes and memory
+<p align="center"><img src="docs/logo.png" width="96" alt="Writ logo: a red seal with a sound wave that forms a W"></p>
 
-An iOS and Android app (Expo / React Native, TypeScript). Record a meeting on your phone, and Mething transcribes it, writes structured minutes with the AI model of your choice (Claude, OpenAI, DeepSeek, or a model on your own server), and remembers people, plans and follow-ups across meetings. Everything stays on the phone.
+<h1 align="center">Writ</h1>
 
-## What it does
+<p align="center"><b>The written record of every meeting.</b></p>
 
-**Recording and transcription**
-- Keeps recording while the screen is locked. Audio files are small, about 14 MB per hour.
-- Speech-to-text uses Deepgram (with speaker labels and no practical length limit) or OpenAI Whisper. You can pick one language, mixed-language, or auto-detect.
-- Every step can be retried, and a retry never pays for transcription twice. Meetings cut off when the app was closed are recovered on the next launch.
+Record a meeting on your phone and get minutes you can act on: a summary, decisions, follow-ups with owners and due dates, and a memory of people and plans across meetings. Writ runs on iPhone and Android, works with the AI model of your choice, and keeps your meetings on your phone.
 
-**AI minutes**
-- Each meeting gets a title, summary, decisions, open questions and topics.
-- Key points have timestamps; tapping one plays the audio from that moment.
-- Action items have an owner, due date and priority. Owners come only from what was said: when someone says "I'll do it" without being named, the app records which voice said it instead of guessing a name.
-- **Who's who:** speech-to-text tells voices apart but not who they are, so you say who each voice is with one tap: Me, someone the meeting mentions, or a typed name. The model suggests names only where the transcript shows them ("addressed as Priya at 0:01"), and never applies them on its own. Tasks get their owners at once, and your answers are kept when the minutes are regenerated.
-- Works with any model: Claude, OpenAI, Gemini, DeepSeek, OpenRouter, Groq, Mistral, any OpenAI-compatible address, or your own server (vLLM, Ollama, LM Studio).
-- Gets usable JSON even from weaker models: it steps down from a strict schema to JSON mode to a plain request, repairs the reply against the schema, and retries once.
-- Long meetings are condensed in parts to fit small context windows. vLLM's context size is detected automatically.
-- **Regenerate** reruns a meeting with another model without transcribing it again. Each meeting shows its token use and cost.
+## Features
 
-**Memory across meetings**
-- Related meetings are found and grouped into series on the phone, with no tokens spent.
-- Follow-ups close automatically when a later meeting shows they're done.
-- People, organizations and projects are recognized across meetings without creating duplicates.
-- Plans with exact times ("tomorrow at 1:05") are tracked through moves and cancellations, and their history is kept.
-- Clashes between plans from different meetings are found by code, not the model. The model is called only to explain a clash that exists.
-- **Ask** answers questions about past meetings from compact memories and links to the meetings it used.
+- **Records with the screen locked.** Audio takes about 14 MB per hour.
+- **Transcripts** from Deepgram (tells voices apart) or OpenAI Whisper, in one language, mixed-language or auto-detect.
+- **Minutes** with a title, summary, key points (tap a timestamp to hear that moment), decisions, open questions, and follow-ups with owners, due dates and priority.
+- **Who's speaking.** Speech-to-text can tell voices apart but not who they are, so you name each voice once and its follow-ups get that owner. The AI only suggests names, with the line that shows it, and never presents a guess as fact.
+- **Memory across meetings.** Follow-ups close when a later meeting shows they're done. Plans are tracked through moves and cancellations, clashes between them are flagged, and related meetings are grouped into series.
+- **Ask** questions such as "What did we decide about the budget?" or "What have I agreed to do tomorrow?"
+- **Any AI model:** Claude, OpenAI, Gemini, DeepSeek, OpenRouter, Groq, Mistral, any OpenAI-compatible service, or a model on your own server.
+- **Private by default.** Meetings stay in a database on the phone, and audio is deleted once the minutes exist. Keys are kept in the iOS Keychain or Android Keystore, and backups are encrypted files you keep.
 
-**Screens:** Meetings, Record, Follow-ups (clashes, the next 14 days, open items, a badge), Ask and Settings. You can rename meetings and share minutes as Markdown.
+## Quick start
 
-**Privacy and data**
-- Everything stays on the phone in SQLite. By default, audio is deleted once the minutes exist.
-- API keys are kept in the iOS Keychain or Android Keystore, never in the database or logs.
-- Backups are encrypted files you save yourself (scrypt and AES-256-GCM). Restoring an older backup upgrades it to the current version.
+### 1. Get your API keys
 
-**Engineering:** strict TypeScript, 203 unit tests, every external reply checked with zod, versioned database migrations, and a schema ready for sync.
-
----
-
-## 1. What you need
-
-| Item | Why | Where |
+| For | Options | Where to get a key |
 |---|---|---|
-| Node.js 20+ | Build tooling | https://nodejs.org |
-| A model for minutes: an Anthropic API key, **or** an API key for another AI service (OpenAI, Gemini, DeepSeek, OpenRouter, Groq, Mistral…), **or** your own self-hosted model | Writes the minutes and answers questions. See [Choosing the model for minutes and Ask](#choosing-the-model-for-minutes-and-ask). | https://console.anthropic.com |
-| Deepgram API key (recommended) **or** OpenAI API key | Speech-to-text. Deepgram identifies speakers and has no practical length limit. OpenAI Whisper has no speaker labels and a 25 MB (~1.5 h) limit. | https://console.deepgram.com / https://platform.openai.com |
-| Free Expo account | Cloud builds of the installable app | https://expo.dev/signup |
-| Apple Developer Program ($99/yr), iOS only | Required to install a private build on iPhones | https://developer.apple.com/programs |
+| Speech to text | **Deepgram** (recommended: tells voices apart, no length limit) or **OpenAI Whisper** (no voice separation, up to ~1.5 hours per recording) | [console.deepgram.com](https://console.deepgram.com) or [platform.openai.com](https://platform.openai.com) |
+| Writing the minutes | Claude, another AI service, or your own server: see [Choosing a model](#choosing-a-model) | [console.anthropic.com](https://console.anthropic.com) for Claude |
 
-You enter the API keys inside the app (**Settings → Speech to text** and **Settings → Minutes & Ask model**). They are never put in the source code.
+You enter keys in the app, never in the code. One OpenAI key can cover both.
 
-## 2. Run it in development
+### 2. Get the code
+
+You need [Node.js](https://nodejs.org) 20 or later and [Git](https://git-scm.com).
 
 ```bash
+git clone https://github.com/Vivolance/ai_note_taker.git
+cd ai_note_taker
 npm install
-npm test             # unit tests
-npm run typecheck    # TypeScript
-npm run lint
 ```
 
-**Quickest way to try it: Expo Go** (no build, works on iPhone and Android, Windows is fine)
+### 3. Put it on your phone
 
-1. Install **Expo Go** from the App Store or Play Store.
-2. Put the phone on the same Wi-Fi as the PC, then run `npm run go`.
-3. Scan the QR code: on iPhone with the Camera app, on Android from inside Expo Go. If Windows asks whether Node.js can use the network, allow it on **Private** networks.
-4. If the phone can't connect (guest Wi-Fi, firewall), use `npm run go:tunnel` instead.
+| | Android | iPhone |
+|---|---|---|
+| **Try it in Expo Go** (no build) | Free | Free |
+| **Install the full app** | Free | Apple Developer Program ($99 a year), or free from a Mac for 7 days at a time |
 
-In Expo Go, recording stops if you leave the app or lock the screen, and the app.json native settings (background recording, app name and icon) don't apply. Everything else works. For the full app, use a development build:
+In Expo Go, recording stops when you lock the screen or switch apps, so install the full app for real meetings.
 
-```bash
-npx eas-cli@latest login
-npx eas-cli@latest build --profile development --platform android   # or ios
-# install the build on your phone from the link/QR code, then:
-npx expo start
-```
+#### Try it in Expo Go
 
-## 3. Install it privately (no App Store / Play Store)
+1. Install **Expo Go** from the App Store or Google Play.
+2. Connect the phone to the same Wi-Fi as your computer and run `npm run go`.
+3. Scan the QR code: on iPhone with the Camera app, on Android from inside Expo Go.
 
-The first EAS build asks to create an Expo project and adds its `projectId` to `app.json`. Accept it.
+If the phone can't connect (guest Wi-Fi, firewall), run `npm run go:tunnel` instead. On Windows, allow Node.js on **Private** networks when asked.
 
-> **Bundle ID:** `app.json` uses `com.elsonchan.mething` for both platforms. Apple requires the ID to be globally unique, so change it there if it's already taken.
+#### Install the full app
 
-### Android (APK, free)
+Builds run in Expo's cloud, so you don't need Android Studio or Xcode. Before your first build:
+
+1. Create a free account at [expo.dev](https://expo.dev/signup) and run `npx eas-cli@latest login`.
+2. In `app.json`, delete the `extra.eas` block if there is one (it links to someone else's Expo project), and change `ios.bundleIdentifier` and `android.package` to your own, such as `com.yourname.writ`.
+
+**Android**
 
 ```bash
 npm run build:android:preview
 ```
 
-The first build asks a few questions. Answer **yes** to each: create an EAS project (adds its id to `app.json`) and generate a new Android keystore (EAS stores it, so later builds can update the installed app).
+Answer **yes** to each question (create an EAS project, generate a keystore). The build takes about 10–20 minutes. Open the link it prints on your phone, download the APK, and allow **Install unknown apps**. If Play Protect warns about an unknown developer, tap **More details → Install anyway**. To update later, run the same command and install the new APK over the old one. Your meetings are kept.
 
-The build runs in Expo's cloud and takes about 10–20 minutes, plus any queue time. When it finishes, EAS shows a link and a QR code. Open it on each Android phone, download the APK and allow **Install unknown apps** when prompted. If Google Play Protect warns about an unknown developer, choose **More details → Install anyway**. Share the same link with your team.
+**iPhone** (pick one)
 
-To ship a new version, run the same command again and install the new APK over the old one. Meetings and keys are kept. The app keeps its own data: anything you entered in Expo Go doesn't carry over.
+- **Install link** (Apple Developer Program, up to 100 iPhones a year): register each iPhone with `npx eas-cli@latest device:create`, then run `npm run build:ios:preview` and open the link on the iPhone. On iOS 16 and later, turn on **Settings → Privacy & Security → Developer Mode**. Rebuild after registering another iPhone.
+- **TestFlight** (Apple Developer Program, easiest for a team): run `npx eas-cli@latest build --profile production --platform ios`, then `npx eas-cli@latest submit --platform ios`, and add testers in App Store Connect → TestFlight.
+- **Free, with a Mac and Xcode:** plug in the iPhone and run `npx expo run:ios --device --configuration Release`. Without a paid account the app stops opening after 7 days. Run the command again to renew it.
 
-### iOS (choose one)
+### 4. Set up the app
 
-**Option A: Ad hoc install link** (up to 100 iPhones per year)
+Open **Settings**:
+
+1. **About you:** enter your name, so the AI knows which plans and tasks are yours.
+2. **Speech to text:** pick Deepgram or OpenAI Whisper, paste the key, and choose the meeting language (`multi` for mixed-language meetings, `auto` to detect it).
+3. **Minutes & Ask model:** choose a model (see below).
+
+Then open **Record**, tap **Start recording**, and tap **Stop & process** when the meeting ends.
+
+### 5. Use it
+
+- The meeting moves through *Transcribing…* and *Writing minutes…*. If something fails (no network, a wrong key), tap **Retry**. A retry never pays for transcription twice.
+- Under **Who's speaking**, tap a voice to say who it is. Follow-ups waiting for a name are flagged there.
+- **Follow-ups** lists clashes, plans in the next 14 days, and every open task. Tick a task to close it.
+- **Ask** answers questions about past meetings and links to the ones it used.
+- On a meeting, tap the title to rename it. The share button sends the minutes to any app, and **Regenerate** rewrites them with another model without transcribing again.
+
+> Make sure everyone agrees to being recorded. Recording-consent laws vary by country.
+
+## Choosing a model
+
+The model writes each meeting's minutes and answers **Ask** questions. Set it in **Settings → Minutes & Ask model**.
+
+| Option | Best for | Setup |
+|---|---|---|
+| **Claude** (default) | The most reliable minutes | An Anthropic API key. Pick **Opus 5.5** (best), **Sonnet 5.5** (about half the cost) or **Haiku 5.5** (fastest and cheapest). |
+| **Another AI service** | Using a key you already have | Pick **OpenAI**, **Google Gemini**, **DeepSeek**, **OpenRouter**, **Groq** or **Mistral**, paste the key, then tap **Load models** and choose one. For any other OpenAI-compatible service, pick **Other** and enter its API base URL, such as `https://api.together.xyz/v1`. |
+| **Self-hosted model** | Keeping transcripts on your own hardware, with no per-token cost | A model served by vLLM, Ollama or LM Studio. See [Using your own server](#using-your-own-server). |
+
+- Larger models catch more plans and follow-ups. Models that support structured output are the most reliable, but the app repairs and retries replies from those that don't.
+- Each meeting shows the tokens it used, and the estimated cost for Claude models.
+- Speech to text always goes to Deepgram or OpenAI, whichever model writes the minutes.
+
+### Using your own server
+
+1. **Make the server reachable from your phone.** By default these servers only accept connections from the computer they run on.
+
+   | Server | Listen on your network | Default port |
+   |---|---|---|
+   | vLLM | `vllm serve <model> --host 0.0.0.0` | 8000 |
+   | Ollama | Set `OLLAMA_HOST=0.0.0.0` before starting Ollama | 11434 |
+   | LM Studio | Turn on **Serve on Local Network** in its server settings | 1234 |
+
+2. **Open the port in your firewall.** On Windows, set the Wi-Fi network to *Private*, then run this in an administrator PowerShell (with your port):
+   `New-NetFirewallRule -DisplayName "Writ model server" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private`
+3. **Connect the app.** In **Settings → Server connection**, enter the address (and an access token, if your server needs one), then tap **Test connection**. Under **Minutes & Ask model**, choose **Self-hosted model**. Leave **Model** blank to use the first model the server lists, or tap **Load models**.
+
+Which address to enter:
+
+| Your phone | Address |
+|---|---|
+| On the same Wi-Fi as the server | `http://<computer's IP>:<port>`. On Windows, run `ipconfig` and use the IPv4 address under Wi-Fi. |
+| Android, connected by USB | Run `adb reverse tcp:8000 tcp:8000`, then use `http://localhost:8000` |
+| Away from home | A VPN such as Tailscale (`http://100.x.y.z:8000`), or an `https://` tunnel such as Cloudflare Tunnel or ngrok |
+
+- **Don't enter `localhost` otherwise.** On a phone, `localhost` is the phone itself.
+- **Use `https://` for a server on the public internet.** Plain `http://` only works for local-network addresses.
+- **iPhone:** tap **Allow** when Writ asks to find devices on your local network.
+- **Context size:** with vLLM, the app reads the model's context size automatically. For Ollama or llama.cpp, set **Context size (tokens)** to the server's context length. Meetings too long to fit are condensed in parts first.
+
+## Backups
+
+Your meetings live only on your phone, so back them up in **Settings → Backup**:
+
+1. Choose a passphrase of at least 10 characters. Keep it in a password manager, because nobody can reset it.
+2. Tap **Back up now** and save the encrypted `.writ` file to Google Drive, Files or email.
+
+To move to a new phone, install Writ, tap **Restore from a backup**, pick the file and enter the passphrase. API keys and audio aren't in backups, so enter your keys again.
+
+## For developers
 
 ```bash
-npx eas-cli@latest device:create      # send this link to each teammate to register their iPhone
-npm run build:ios:preview             # EAS creates the provisioning profile for those devices
+npm test             # 203 unit tests
+npm run typecheck
+npm run lint
 ```
 
-Each person opens the install link on their iPhone. On iOS 16 and later they must also turn on **Settings → Privacy & Security → Developer Mode**. If you add a device later, rebuild so the profile includes it.
-
-**Option B: TestFlight** (private beta, no public listing, easiest for larger teams)
-
-```bash
-npx eas-cli@latest build --profile production --platform ios
-npx eas-cli@latest submit --platform ios
-```
-
-Then add testers in App Store Connect → TestFlight. Internal testers (up to 100 team members) need no review.
-
-**Option C: Free, Mac only** (for trying it yourself). With Xcode installed, plug in your iPhone and run `npx expo run:ios --device --configuration Release`. Without a paid account the app expires after 7 days.
-
-## 4. Using the app
-
-1. **Settings:** enter **Your name** (so the AI can tell which plans are yours), paste the Deepgram or OpenAI key and pick the meeting language (`en`, `zh`, `multi` for mixed-language meetings, `auto` to detect). Then choose the model that writes the minutes: Claude, another AI service, or a self-hosted model.
-2. **Record:** optionally enter a title, then tap **Start recording**. Recording continues with the screen locked. Tap **Stop & process**.
-3. The meeting moves through *Transcribing…* and *Writing minutes…*. If anything fails (no network, wrong key), it shows **Retry**. Every stage can be resumed, and a retry never pays for transcription twice.
-4. **Follow-ups** shows schedule **clashes** first, then plans **coming up** in the next 14 days, then every open action item across meetings, overdue first. Tick an item to close it, or dismiss a clash. The tab badge counts open items and clashes.
-5. Each meeting page shows its **Schedule** (plans it made, and whether a later meeting moved or cancelled them) and a **Heads-up** for any clash. Under **Who's speaking**, tap a voice to say who it is; follow-ups waiting for a name are flagged there. If you kept the audio, tap one of the voice's lines to hear it.
-6. **Ask** answers questions such as “What did we decide about the budget?” or “What have I agreed to do tomorrow?” and links to the meetings it used.
-
-Tap a meeting's title (or the pencil next to it) to rename it, then tap **Done**. The share button at the top right sends the minutes as text to any app.
-
-> Make sure everyone in a meeting agrees to it being recorded. Laws on recording consent vary by country.
-
-### Backing up
-
-Your meetings live only on the phone, so back them up: **Settings → Backup**.
-
-1. **Choose a backup passphrase** (at least 10 characters) and type it twice. Keep it in a password manager: a backup can't be opened without it, and nobody can reset it.
-2. **Back up now** encrypts everything (meetings, transcripts, minutes, follow-ups, people, plans and settings) into one `.mething` file and opens the share sheet. Save it to Google Drive, Files or email. Later backups on this phone don't ask for the passphrase again.
-3. **Restore from a backup** on a new or reset phone: pick the file and enter its passphrase. The restore replaces everything on the phone. API keys aren't in backups, so enter them again in Settings.
-
-How it's protected: the key comes from your passphrase through scrypt (N = 2¹⁶, r = 8, p = 1), and the file is encrypted with AES-256-GCM on the phone, so whoever stores the file can't read it. The file's header (date, meeting count, scrypt salt) is readable but tamper-proof. Audio isn't included. Backups made by a newer app version can't be restored into an older one. Backing up is manual for now, and **Settings → Backup** shows when you last did it.
-
-### Connecting to your own server
-
-Go to **Settings → Server connection**, enter the address (and an access token if your server needs one), then tap **Test connection**. A token is sent as `Authorization: Bearer <token>` and stored in the Keychain or Keystore.
-
-**Don't enter `localhost`.** On a phone, `localhost` is the phone itself, not your computer. Use one of these instead:
-
-| Where the app runs | Address to enter |
-|---|---|
-| Phone on the same Wi-Fi as your PC | `http://<PC Wi-Fi IP>:8038`. Run `ipconfig` and use the **IPv4 Address** under *Wireless LAN adapter Wi-Fi*. |
-| Android phone connected by USB | Run `adb reverse tcp:8038 tcp:8038`, then `http://localhost:8038` works |
-| Android emulator | `http://10.0.2.2:8038` |
-| iOS Simulator (Mac only) | `http://localhost:8038` |
-| Anywhere, including mobile data | An `https://` tunnel (Cloudflare Tunnel, ngrok), or a VPN such as Tailscale (`http://100.x.y.z:8038`) |
-
-Checklist for the server on your PC:
-
-1. **Listen on all interfaces**, not just loopback. For example `uvicorn app:app --host 0.0.0.0 --port 8038`, or `app.listen(8038, '0.0.0.0')` in Node. A server bound to `127.0.0.1` only accepts connections from the PC itself.
-2. **Open the port in Windows Firewall** and set the Wi-Fi network to *Private*. From an administrator PowerShell:
-   `New-NetFirewallRule -DisplayName "Mething API 8038" -Direction Inbound -Protocol TCP -LocalPort 8038 -Action Allow -Profile Private`
-3. **No CORS setup is needed.** CORS is a browser rule, and the app is a native client.
-4. On iOS, tap **Allow** when asked to *find devices on your local network*. You can change this later in Settings → Privacy & Security → Local Network.
-
-Plain `http://` is allowed for local-network addresses only. iOS uses `NSAllowsLocalNetworking`, and Android release builds use `usesCleartextTraffic` (both in `app.json`). Use `https://` for anything on the internet. These are native settings, so they apply after a new build (`eas build`), not a JavaScript reload.
-
-### Choosing the model for minutes and Ask
-
-The app makes two kinds of model call: one per meeting, which writes the minutes (title, summary, key points, decisions, action items, topics, participants and a memory digest), and one per question on the **Ask** tab. Both go to the provider chosen under **Settings → Minutes & Ask model**:
-
-| Option | What you enter |
-|---|---|
-| **Claude (Anthropic)** | Anthropic API key, then pick Opus, Sonnet or Haiku. |
-| **Another AI service** | Pick OpenAI, Google Gemini, DeepSeek, OpenRouter, Groq or Mistral, or **Other** with the API base URL of any OpenAI-compatible service (the part before `/chat/completions`, e.g. `https://api.together.xyz/v1`). Paste the API key, then type a model id or tap **Load models**. |
-| **Self-hosted model** | Set up **Server connection** as above. Leave **Model** blank to use the first model your server lists, or tap **Load models**. `/v1` is added to the server address. |
-
-Every option except Claude uses the OpenAI chat completions format (`/chat/completions`, `/models`). The app asks for JSON matching the minutes schema with `response_format: json_schema`. If a provider rejects that, the app retries with JSON mode and then with a plain request, and it validates the reply either way. Models with structured output give the most reliable results. Replies are streamed so that long summaries don't hit the phone's network idle timeout.
-
-#### Self-hosted models (e.g. DeepSeek on your PC)
-
-- **Context size.** vLLM reports each model's context length (`--max-model-len`) at `/v1/models`, and the app reads it before every meeting, so nothing needs setting. Tap **Check server** under **Context size (tokens)** to see what it reports. For servers that don't report it, set the field to the server's context length: `num_ctx` for Ollama, `-c` for llama.cpp. The default is 16,384. If the server still refuses a prompt as too long (its token count is exact, the app's is an estimate), the app condenses more and tries once more. About a quarter of it (at most 8,192 tokens) is kept free for the reply and for a reasoning model's thinking. A meeting that doesn't fit is condensed in parts: each part becomes notes, with a word limit sized so they fit, that keep timestamps, speaker labels, the lines that show who a speaker is, decisions, commitments and plans, and the minutes are written from the notes. With 16k that happens for meetings longer than about an hour; with 32k, about two hours. The minimum is about 4k.
-- **Replies are repaired, then retried once.** Self-hosted models often wrap the JSON in reasoning (`<think>…</think>`, or only the closing tag with R1-style templates), Markdown or prose, or slip on details: `"High"` for `"high"`, a number as text, `key_points` for `keyPoints`, a missing list, key points as plain strings. These are fixed against the schema, and one bad item doesn't discard the rest of a list. If a reply still misses most of the schema, the request is retried once with a note saying what was wrong.
-- **Time limit.** A request to your server may take up to 30 minutes, to allow for slow GPUs.
-- **Larger models extract more reliably.** A small distilled model may miss a plan or follow-up that a large one catches; **Regenerate** reruns a meeting with the current model.
-
-Transcription always uses Deepgram or OpenAI, whichever model writes the minutes.
-
----
-
-## 5. How it works
+For the full app while developing, install a development build once with `npx eas-cli@latest build --profile development --platform android` (or `ios`), then run `npx expo start`.
 
 ```
-Record (16 kHz mono AAC)
-   │
-   ▼
-Speech-to-text (Deepgram / OpenAI) ──► transcript segments (with speakers)
-   │
-   ▼  local, zero tokens
-Compact transcript ─► find ≤3 similar past meetings (TF-IDF cosine on-device)
-   │                     └─ their 60-word digests + their open follow-ups
-   ▼
-Model (structured output, one request)      ◄── known people named in the transcript (≤30)
-   ├─ title, summary, key points (+timestamps),     + upcoming plans (≤15), picked locally
-   │  decisions, action items, open questions
-   ├─ topics (reusing your existing tag vocabulary), suggested names for voices
-   ├─ 60-word memory digest
-   ├─ which earlier meetings it continues / which earlier follow-ups are now done
-   └─ people & organizations, and plans with exact times (new / moves / cancels)
-   │
-   ▼  local
-Index: term vector + topics + FTS5 search ─► links, series, auto-closed follow-ups
-Memory: entity resolution ─► people; plans ─► clash check against all current plans
-   │
-   ▼  only if a clash was found
-Model (small request) ─► explanation, key points, suggestions
-   │
-   ▼
-Delete audio (default) ─► keep minutes + transcript
+Record ─► Speech to text ─► compact transcript ─► find similar past meetings (on device)
+                                                          │
+            minutes, follow-ups, people and plans ◄─ Model (one structured request)
+                                                          │
+      Memory: link people, track plans, check clashes, group series (code, no tokens)
 ```
 
-### People, plans and clashes
+- **No guessed names.** The model never hears audio, so it names an owner only when the words say who. Otherwise it records the voice, and the user's answer fills it in without another model call.
+- **Memory in code.** Similar-meeting search (TF-IDF and FTS5), entity resolution and clash detection run on the phone and cost no tokens. The model is called again only to explain a clash.
+- **Works with weaker models.** Requests step down from a strict schema to JSON mode to a plain request. Replies are repaired against the schema and retried once, and long transcripts are condensed to fit small context windows.
+- **Solid data layer.** Every external reply is validated with zod. Migrations are versioned, each meeting is saved in one transaction, and records are ready for sync (UUIDs, timestamps, tombstones).
 
-The memory layer keeps three things next to the minutes, all on the phone:
+The pipeline, memory layer and design choices are covered in detail in [docs/how-it-works.md](docs/how-it-works.md).
 
-- **Entities:** people, organizations and projects, with the names they're known by (`Acme`, `Acme Pte Ltd` and `ACME` are one organization). Before each meeting is summarized, the app finds the known entities named in the transcript and gives the model just those, with short refs, so it reuses them instead of creating duplicates. Anything the model doesn't link is matched by normalized name; only an unambiguous match merges, because a wrong merge would mix two people's plans.
-- **Plans (events):** anything with a date that a meeting agreed or changed, resolved to exact local times ("tomorrow at 1:05" said in a meeting on 30 Nov becomes 1 Dec 13:05). Meetings and work with no stated length are assumed to take 1 hour, and the app says so. A later meeting that moves or cancels a plan adds a new record that replaces it instead of editing it, so history is kept and deleting that later meeting restores the original plan.
-- **Clashes (insights):** after each meeting, its plans are compared with every other current plan. Two plans clash when their times overlap and they share a person or organization, or both need you. Near-simultaneous plans with similar titles are flagged as a possible duplicate instead. This check is deterministic code, so it costs no tokens and doesn't miss a 5-minute overlap between plans from different meetings. Only when a clash is found does the model get a small request (the two plans and their meetings' notes) to explain it and suggest options. That cost is added to the meeting's token count.
+## Limitations
 
-Deadlines and all-day plans never clash. Clashes disappear on their own when either plan is moved, cancelled or over, or when you dismiss them.
-
-### Keeping token use low
-
-| Technique | Effect |
-|---|---|
-| Similar-meeting search runs **on the device** (TF-IDF vectors, topic and participant overlap, SQLite FTS5) | Finding related meetings costs zero tokens |
-| Only **≤3 digests (~60 words each)** and **≤15 open follow-ups** of related meetings go into the prompt | Memory context is bounded at roughly 1–2k tokens, however many meetings you have |
-| Transcript **compaction**: filler words and stutters removed, same-speaker segments merged under one timestamp | 20–25% fewer transcript tokens on English meetings, 13% on Chinese |
-| Short aliases (`M1`, `A3`) instead of UUIDs in prompts | Saves ~20 tokens per reference, and hallucinated ids are dropped |
-| **Ask** sends summaries, key points and open items, never transcripts | A question costs a few thousand tokens |
-| **Regenerate** reuses the stored transcript | No repeated speech-to-text cost |
-| Model picker in Settings (Opus 5.5 default, Sonnet 5.5, Haiku 5.5) | Trade quality for cost |
-| No prompt caching, on purpose | Meetings are processed hours apart, so a cache write (1.25× price) would almost never be read back |
-
-Each meeting shows its actual token use and estimated cost at the bottom of its page. Update prices in `src/config/constants.ts` if Anthropic's pricing changes.
-
-### Keeping storage low
-
-- Audio is recorded at 16 kHz mono AAC, 32 kbps (~14 MB per hour, about a quarter of the default quality). Speech-to-text models resample to 16 kHz anyway.
-- By default **audio is deleted once the minutes exist** (toggle in Settings). Minutes and transcripts take about 100 KB per hour.
-- Each meeting's similarity vector keeps only its top 60 terms (~1 KB).
-
-### Similar meetings and series
-
-After the minutes are written, the meeting is scored against every earlier meeting:
-`0.6 × cosine(TF-IDF vectors) + 0.3 × topic overlap + 0.1 × participant overlap`, plus a boost when Claude confirmed the relation.
-Scores ≥ 0.25 show as **Related meetings**. Scores ≥ 0.45 put the meeting in the same **series** (for example a weekly stand-up). The thresholds are in `MEMORY` in `src/config/constants.ts`.
-
-## 6. Project structure
-
-```
-src/
-  app/                      Expo Router screens (files here are routes)
-    (tabs)/                 Meetings · Record · Follow-ups · Ask · Settings
-    meeting/[id].tsx        Meeting minutes page
-  components/               UI components (ui/ = generic, meeting/ and memory/ = feature)
-  config/constants.ts       Models, prices, memory thresholds, defaults
-  data/                     SQLite schema and migrations, repositories (meetings, follow-ups, memory), secure key storage, query hook
-  domain/types.ts           Core types
-  services/
-    pipeline/               Orchestrates record → transcribe → summarize → index
-    transcription/          Provider interface + Deepgram / OpenAI implementations
-    llm/                    Claude client, OpenAI-compatible client (AI services, self-hosted), provider choice, prompts, zod output schemas
-    memory/                 Tokenizer, term vectors, similarity, retrieval, transcript compaction, entity resolution, clash detection
-    backup/                 Encrypted backup file format (pure: scrypt, header, AES-GCM via an injected cipher) and backup/restore
-    server/                 Your own server: address parsing and diagnostics, authenticated fetch with timeout
-    audio/, export/         Recording options and file storage, Markdown export
-  lib/                      Time, errors, ids, cost helpers
-```
-
-Notes on the design:
-
-- **Layering.** Screens call services and repositories. Services don't import UI. Pure logic (memory, prompts, parsers) has no native imports and is unit-tested in `__tests__/` folders.
-- **Data integrity.** Migrations are versioned with `PRAGMA user_version`, foreign keys cascade, and the minutes and their derived memory (people, plans) are saved in one exclusive transaction. Whether a plan or clash still applies is worked out when it's read, so nothing goes stale.
-- **Ready for sync.** Every record has a UUID and a last-changed time, and every deletion leaves a row in `tombstones`, so a later backup or multi-device sync can replay changes without a schema redesign.
-- **Untrusted data is validated.** Speech-to-text responses, Claude output and stored JSON are all checked with zod. User text is quoted before it reaches FTS queries or prompt tags.
-- **Errors.** Every failure becomes an `AppError` with a user-safe message and is stored on the meeting with a Retry action. Meetings interrupted by an app kill are recovered on the next launch.
-- **Secrets.** Keys live in SecureStore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`) and are never logged or written to SQLite.
-
-## 7. Limitations and next steps
-
-- **API keys live on each phone.** That's fine for a private app used by a trusted team. Before wider distribution, put a small backend in front of the Claude and speech-to-text APIs so keys never ship to devices.
-- If the app is force-closed during upload or summarization, that step stops. The meeting shows **Retry** on the next launch.
-- Very long meetings in OpenAI mode are limited to 25 MB (~1.5 h). Use Deepgram for longer ones.
-- Voice separation works from one phone microphone, so it sometimes splits one person into two voices (give both the same name in Who's who) or merges two similar voices into one, which can't be undone in the app. OpenAI transcription has no voice separation, so its meetings have no Who's who step.
-- Backups are manual, and the whole database is held in memory while it's encrypted, which is fine for thousands of meetings. Automatic backup to your own server would reuse the same encrypted file.
-- Possible additions: import audio files, automatic backup or sync across devices, calendar integration for titles and attendees, on-device speech-to-text (whisper.cpp) behind the existing `TranscriptionProvider` interface.
+- **API keys live on each phone.** That's fine for personal use or a trusted team. A wider release should put a small backend in front of the APIs.
+- **Voice separation isn't perfect.** One phone microphone sometimes splits a person into two voices (give both the same name) or merges two similar voices.
+- **OpenAI Whisper** has a 25 MB (~1.5 hour) limit per recording and no voice separation.
+- **A force-close stops processing.** If the app is force-closed while processing, the meeting shows **Retry** on the next launch.
+- **Backups are manual.**

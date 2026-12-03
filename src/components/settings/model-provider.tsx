@@ -112,7 +112,7 @@ function ContextSizeField() {
         setDraft(null);
         if (value !== settings.serverContextTokens) await updateSettings(db, { serverContextTokens: value });
         setNote(
-          `Your server reports ${card.contextTokens.toLocaleString()} tokens for ${card.id}. Mething checks this before each meeting, so it stays right if you change it on the server.`,
+          `Your server reports ${card.contextTokens.toLocaleString()} tokens for ${card.id}. Writ checks this before each meeting, so it stays right if you change it on the server.`,
         );
       }
     } catch (checkError) {
@@ -135,7 +135,7 @@ function ContextSizeField() {
         onEndEditing={save}
         keyboardType="number-pad"
         returnKeyType="done"
-        helper="vLLM reports this itself (--max-model-len) and Mething uses that. For other servers, enter the context length (Ollama: num_ctx; llama.cpp: -c). Longer meetings are condensed in parts to fit."
+        helper="vLLM reports this itself (--max-model-len) and Writ uses that. For other servers, enter the context length (Ollama: num_ctx; llama.cpp: -c). Longer meetings are condensed in parts to fit."
       />
       <View style={styles.row}>
         <Button

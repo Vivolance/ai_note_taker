@@ -16,9 +16,10 @@ import { AppError } from '@/lib/errors';
  * The key is derived from the user's passphrase with scrypt.
  */
 
+/** File signature. It predates the name Writ and never changes, so every backup ever made can still be restored. */
 const MAGIC = 'MTHGBAK1';
 export const BACKUP_FORMAT = 1;
-export const BACKUP_EXTENSION = 'mething';
+export const BACKUP_EXTENSION = 'writ';
 export const MIN_PASSPHRASE_LENGTH = 10;
 const MAX_HEADER_BYTES = 4_096;
 /** IV (12) + tag (16): the smallest possible sealed payload. */
@@ -164,7 +165,7 @@ export async function sealBackup(
   return concat(prefix, await cipher.seal(key.key, snapshot, prefix));
 }
 
-const notABackup = () => new AppError('invalid_backup', 'This file isn’t a Mething backup.');
+const notABackup = () => new AppError('invalid_backup', 'This file isn’t a Writ backup.');
 const damaged = () => new AppError('invalid_backup', 'This backup file is damaged or incomplete.');
 
 /** Reads the header of a backup file without decrypting it. */
@@ -182,7 +183,7 @@ export function parseBackupFile(bytes: Uint8Array): ParsedBackup {
   }
   const format = (json as { format?: unknown } | null)?.format;
   if (typeof format === 'number' && format > BACKUP_FORMAT) {
-    throw new AppError('invalid_backup', 'This backup was made by a newer version of Mething. Update the app, then restore it.');
+    throw new AppError('invalid_backup', 'This backup was made by a newer version of Writ. Update the app, then restore it.');
   }
   const header = HeaderSchema.safeParse(json);
   if (!header.success) throw damaged();
@@ -217,10 +218,10 @@ export function asRollbackJournalImage(image: Uint8Array): Uint8Array {
   return image;
 }
 
-/** "mething-backup-2026-12-01-0930.mething", in local time. */
+/** "writ-backup-2026-12-01-0930.writ", in local time. */
 export function backupFileName(at: number): string {
   const date = new Date(at);
   const pad = (value: number) => String(value).padStart(2, '0');
   const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
-  return `mething-backup-${stamp}.${BACKUP_EXTENSION}`;
+  return `writ-backup-${stamp}.${BACKUP_EXTENSION}`;
 }

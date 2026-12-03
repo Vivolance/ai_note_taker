@@ -102,7 +102,7 @@ export function BackupSection() {
   return (
     <Section title="Backup">
       <ThemedText type="small" themeColor="textSecondary">
-        Everything Mething keeps (meetings, transcripts, minutes, follow-ups, people and plans) goes into one file,
+        Everything Writ keeps (meetings, transcripts, minutes, follow-ups, people and plans) goes into one file,
         encrypted on this phone with your passphrase. Save it to Google Drive, Files or email. API keys and audio
         aren’t included.
       </ThemedText>

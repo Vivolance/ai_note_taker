@@ -58,7 +58,7 @@ export default function MeetingsScreen() {
           <EmptyState
             icon="record"
             title="No meetings yet"
-            message="Record a meeting and Mething will transcribe it, write the minutes and track follow-ups."
+            message="Record a meeting and Writ will transcribe it, write the minutes and track follow-ups."
             action={<Button label="Record a meeting" icon="record" onPress={() => router.navigate('/record')} />}
           />
         )

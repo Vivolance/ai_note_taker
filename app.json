@@ -1,19 +1,19 @@
 {
   "expo": {
-    "name": "Mething",
-    "slug": "mething",
+    "name": "Writ",
+    "slug": "writ",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mething",
+    "scheme": "writ",
     "userInterfaceStyle": "automatic",
     "platforms": [
       "ios",
       "android"
     ],
     "ios": {
-      "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.elsonchan.mething",
+      "icon": "./assets/writ.icon",
+      "bundleIdentifier": "com.elsonchan.writ",
       "supportsTablet": true,
       "config": {
         "usesNonExemptEncryption": false
@@ -23,13 +23,13 @@
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": true
         },
-        "NSLocalNetworkUsageDescription": "Mething connects to your own server on the local network."
+        "NSLocalNetworkUsageDescription": "Writ connects to your own server on the local network."
       }
     },
     "android": {
-      "package": "com.elsonchan.mething",
+      "package": "com.elsonchan.writ",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#131D46",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -49,15 +49,15 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#131D46",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 88
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Mething records meetings so they can be transcribed and summarized.",
+          "microphonePermission": "Writ records meetings so they can be transcribed and summarized.",
           "recordAudioAndroid": true,
           "enableBackgroundRecording": true,
           "enableBackgroundPlayback": false
@@ -90,9 +90,6 @@
         "asyncRoutes": {
           "web": true
         }
-      },
-      "eas": {
-        "projectId": "8f739f98-88f8-4a2e-95ce-725d5ad048d9"
       }
     }
   }

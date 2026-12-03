@@ -104,8 +104,8 @@ export async function shareBackup(db: SQLiteDatabase, backup: CreatedBackup): Pr
   if (!(await Sharing.isAvailableAsync())) {
     throw new AppError('unknown', 'Sharing isn’t available on this device, so the backup can’t be saved.');
   }
-  // iOS ignores application/octet-stream and keeps the .mething extension; Android needs a type for the intent.
-  await Sharing.shareAsync(backup.file.uri, { mimeType: 'application/octet-stream', dialogTitle: 'Save your Mething backup' });
+  // iOS ignores application/octet-stream and keeps the .writ extension; Android needs a type for the intent.
+  await Sharing.shareAsync(backup.file.uri, { mimeType: 'application/octet-stream', dialogTitle: 'Save your Writ backup' });
   await updateSettings(db, { lastBackupAt: backup.createdAt });
 }
 

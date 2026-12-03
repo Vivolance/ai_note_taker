@@ -82,14 +82,14 @@ describe('sealBackup / parseBackupFile / openBackup', () => {
   });
 
   it('explains files that are not backups, damaged, or from a newer app', async () => {
-    expect(() => parseBackupFile(new TextEncoder().encode('just some text file'))).toThrow('This file isn’t a Mething backup.');
+    expect(() => parseBackupFile(new TextEncoder().encode('just some text file'))).toThrow('This file isn’t a Writ backup.');
 
     const file = await sealBackup(snapshot, meta, key, webCipher);
     expect(() => parseBackupFile(file.subarray(0, 60))).toThrow('This backup file is damaged or incomplete.');
 
     const newer = Buffer.from(file);
     newer[newer.indexOf('"format":1') + '"format":'.length] = '2'.charCodeAt(0);
-    expect(() => parseBackupFile(new Uint8Array(newer))).toThrow(/made by a newer version of Mething/);
+    expect(() => parseBackupFile(new Uint8Array(newer))).toThrow(/made by a newer version of Writ/);
   });
 
   it('refuses scrypt settings that would exhaust the phone’s memory', async () => {
@@ -145,5 +145,5 @@ describe('asRollbackJournalImage', () => {
 });
 
 it('names backup files by local date and time', () => {
-  expect(backupFileName(new Date(2026, 11, 1, 9, 5).getTime())).toBe('mething-backup-2026-12-01-0905.mething');
+  expect(backupFileName(new Date(2026, 11, 1, 9, 5).getTime())).toBe('writ-backup-2026-12-01-0905.writ');
 });
