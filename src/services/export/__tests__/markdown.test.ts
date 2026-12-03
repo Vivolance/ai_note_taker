@@ -21,13 +21,14 @@ const meeting: Meeting = {
     ],
     decisions: ['Approve Q1 budget'],
     openQuestions: ['Who owns vendor comms?'],
-    participants: [{ speakerLabel: 'S1', name: 'Sam' }],
+    participants: [{ speakerLabel: 'S1', name: 'Sam', evidence: null }],
   },
   seriesId: 'm1',
   topics: ['apollo'],
   model: 'claude-opus-5-5',
   inputTokens: 1000,
   outputTokens: 200,
+  speakers: { S1: { name: 'Sam', isMe: true }, S3: { name: 'Sam', isMe: true } },
   updatedAt: 0,
 };
 
@@ -36,6 +37,7 @@ const item: ActionItem = {
   meetingId: 'm1',
   text: 'Update forecast',
   owner: 'Sam',
+  ownerSpeaker: null,
   dueDate: '2026-12-04',
   priority: 'high',
   status: 'open',
@@ -46,7 +48,11 @@ const item: ActionItem = {
 
 describe('minutesToMarkdown', () => {
   it('renders all minute sections', () => {
-    const markdown = minutesToMarkdown(meeting, [item, { ...item, id: 'a2', text: 'Book room', owner: null, dueDate: null, status: 'done' }]);
+    const markdown = minutesToMarkdown(meeting, [
+      item,
+      { ...item, id: 'a2', text: 'Book room', owner: null, dueDate: null, status: 'done' },
+      { ...item, id: 'a3', text: 'Call the venue', owner: null, ownerSpeaker: 'S2', dueDate: null },
+    ]);
     expect(markdown).toContain('# Apollo budget review');
     expect(markdown).toContain('## Summary\nBudget approved.');
     expect(markdown).toContain('- **Budget approved** _(01:15)_');
@@ -54,8 +60,12 @@ describe('minutesToMarkdown', () => {
     expect(markdown).toContain('## Decisions\n- Approve Q1 budget');
     expect(markdown).toContain('- [ ] Update forecast (Sam, due 2026-12-04)');
     expect(markdown).toContain('- [x] Book room');
+    // A voice nobody has named yet shows as such, not as a guessed name.
+    expect(markdown).toContain('- [ ] Call the venue (Speaker 2)');
     expect(markdown).toContain('## Open questions\n- Who owns vendor comms?');
+    // Confirmed names only, once each (voice separation can split one person in two).
     expect(markdown).toContain('Participants: Sam');
+    expect(markdown).not.toContain('Participants: Sam, Sam');
     expect(markdown).not.toContain('## Schedule');
   });
 

@@ -17,6 +17,16 @@ export function fitsContext(promptTokens: number, contextTokens: number): boolea
   return promptTokens <= contextTokens - replyReserve(contextTokens);
 }
 
+/**
+ * The most words to ask for in each part's notes, so that the notes of all
+ * parts together fit the room the minutes request leaves for them. English
+ * runs about 0.75 words per estimated token; 0.6 leaves a margin. Notes that
+ * still don't fit are condensed again in the next round.
+ */
+export function notesWordLimit(roomTokens: number, parts: number): number {
+  return Math.max(LLM.minNotesWords, Math.floor((roomTokens / Math.max(1, parts)) * 0.6));
+}
+
 /** Pieces of at most `maxTokens`: whole sentences where possible, else a hard cut. */
 function splitLongLine(line: string, maxTokens: number): string[] {
   const sentences = line.match(/[^.!?。！？]+[.!?。！？]*\s*/g) ?? [line];

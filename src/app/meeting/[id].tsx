@@ -5,20 +5,23 @@ import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, View } from 're
 
 import { ActionItemRow } from '@/components/meeting/action-item-row';
 import { AudioPlayer, type SeekRequest } from '@/components/meeting/audio-player';
+import { EditableTitle } from '@/components/meeting/editable-title';
 import { KeyPointList } from '@/components/meeting/key-point-list';
+import { SpeakerList } from '@/components/meeting/speaker-list';
 import { isBusy, STATUS_LABELS } from '@/components/meeting/status-badge';
 import { TranscriptView } from '@/components/meeting/transcript-view';
 import { EventRow } from '@/components/memory/event-row';
 import { InsightCard } from '@/components/memory/insight-card';
 import { ThemedText } from '@/components/themed-text';
 import { Banner } from '@/components/ui/banner';
+import { BulletList } from '@/components/ui/bullet-list';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ChipRow } from '@/components/ui/chip';
 import { Icon } from '@/components/ui/icon';
+import { IconButton } from '@/components/ui/icon-button';
 import { Screen } from '@/components/ui/screen';
 import { Section } from '@/components/ui/section';
-import { TextField } from '@/components/ui/text-field';
 import { getModelInfo } from '@/config/constants';
 import { Spacing } from '@/constants/theme';
 import { listActionItemsForMeeting, listItemsResolvedBy } from '@/data/action-items-repo';
@@ -30,11 +33,13 @@ import {
   getTranscript,
   renameMeeting,
 } from '@/data/meetings-repo';
-import { listEventsForMeeting, listOpenInsights } from '@/data/memory-repo';
+import { listEventsForMeeting, listOpenInsights, listPeopleInMeeting } from '@/data/memory-repo';
 import { useDbQuery } from '@/data/use-db-query';
 import type { Meeting } from '@/domain/types';
+import { useSettings } from '@/hooks/use-settings';
 import { useTheme } from '@/hooks/use-theme';
 import { estimateCostUsd, formatUsd } from '@/lib/cost';
+import { summarizeSpeakers } from '@/lib/speakers';
 import { formatDuration, formatMeetingDate } from '@/lib/time';
 import { deleteRecording, recordingExists } from '@/services/audio/storage';
 import { minutesToMarkdown } from '@/services/export/markdown';
@@ -66,7 +71,8 @@ function UsageFooter({ meeting }: { meeting: Meeting }) {
   const model = getModelInfo(meeting.model)?.label ?? meeting.model;
   return (
     <ThemedText type="caption" themeColor="textSecondary">
-      {model} · {meeting.inputTokens.toLocaleString()} input / {meeting.outputTokens.toLocaleString()} output tokens
+      Written by {model} · {meeting.inputTokens.toLocaleString()} input / {meeting.outputTokens.toLocaleString()} output
+      tokens
       {cost !== null ? ` · ≈ ${formatUsd(cost)}` : ''}
     </ThemedText>
   );
@@ -75,9 +81,9 @@ function UsageFooter({ meeting }: { meeting: Meeting }) {
 export default function MeetingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const db = useSQLiteContext();
+  const theme = useTheme();
   const [showTranscript, setShowTranscript] = useState(false);
   const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
 
   const meetingQuery = useDbQuery(`meeting:${id}`, (database) => getMeeting(database, id), ['meetings']);
   const meeting = meetingQuery.data ?? null;
@@ -96,11 +102,10 @@ export default function MeetingScreen() {
     (database) => (seriesId ? getSeriesMeetings(database, seriesId) : Promise.resolve([])),
     ['meetings'],
   ).data;
-  const transcript = useDbQuery(
-    `transcript:${id}:${showTranscript}`,
-    (database) => (showTranscript ? getTranscript(database, id) : Promise.resolve(null)),
-    ['meetings'],
-  );
+  // Loaded up front: "Who's who" shows a few lines from each voice.
+  const transcript = useDbQuery(`transcript:${id}`, (database) => getTranscript(database, id), ['meetings']);
+  const people = useDbQuery(`people:${id}`, (database) => listPeopleInMeeting(database, id), ['meetings', 'memory']).data;
+  const settings = useSettings();
 
   if (meetingQuery.status === 'loading') {
     return <ActivityIndicator style={styles.loading} />;
@@ -118,6 +123,14 @@ export default function MeetingScreen() {
   const hasAudio = recordingExists(meeting.audioUri);
   const seriesOthers = (series ?? []).filter((entry) => entry.id !== meeting.id);
   const relatedOutsideSeries = (related ?? []).filter((entry) => !seriesOthers.some((other) => other.id === entry.id));
+  const voices = summarizeSpeakers(transcript.data?.segments ?? []);
+  const waiting = new Map<string, number>();
+  for (const item of items ?? []) {
+    if (item.ownerSpeaker && !item.owner && item.status === 'open') {
+      waiting.set(item.ownerSpeaker, (waiting.get(item.ownerSpeaker) ?? 0) + 1);
+    }
+  }
+  const play = hasAudio ? (seconds: number) => setSeekRequest({ seconds, nonce: Date.now() }) : undefined;
 
   const share = () =>
     void Share.share({ title: meeting.title, message: minutesToMarkdown(meeting, items ?? [], events ?? []) }).catch(
@@ -149,42 +162,22 @@ export default function MeetingScreen() {
       },
     ]);
 
-  const saveTitle = async () => {
-    const title = renaming?.trim();
-    if (title && title !== meeting.title) await renameMeeting(db, meeting.id, title);
-    setRenaming(null);
-  };
-
   return (
     <>
       <Stack.Screen
         options={{
           title: '',
-          headerRight: () =>
-            detail ? <Button compact variant="ghost" icon="share" label="Share" onPress={share} /> : null,
+          headerRight: () => (detail ? <IconButton icon="share" label="Share minutes" onPress={share} /> : null),
         }}
       />
       <Screen insetTop={false}>
-        {renaming !== null ? (
-          <View style={styles.rename}>
-            <TextField value={renaming} onChangeText={setRenaming} autoFocus onSubmitEditing={() => void saveTitle()} />
-            <View style={styles.row}>
-              <Button compact label="Save" onPress={() => void saveTitle()} />
-              <Button compact variant="ghost" label="Cancel" onPress={() => setRenaming(null)} />
-            </View>
-          </View>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityHint="Rename this meeting"
-            onLongPress={() => setRenaming(meeting.title)}>
-            <ThemedText type="title">{meeting.title}</ThemedText>
-          </Pressable>
-        )}
-        <ThemedText type="small" themeColor="textSecondary">
-          {formatMeetingDate(meeting.createdAt)} · {formatDuration(meeting.durationMs)}
-        </ThemedText>
-        <ChipRow labels={meeting.topics} />
+        <View style={styles.heading}>
+          <EditableTitle title={meeting.title} onSave={(title) => renameMeeting(db, meeting.id, title)} />
+          <ThemedText type="small" themeColor="textSecondary">
+            {formatMeetingDate(meeting.createdAt)} · {formatDuration(meeting.durationMs)}
+          </ThemedText>
+          <ChipRow labels={meeting.topics} />
+        </View>
 
         {busy ? <Banner tone="progress" message={STATUS_LABELS[meeting.status]} /> : null}
         {!busy && meeting.status === 'failed' ? (
@@ -225,10 +218,17 @@ export default function MeetingScreen() {
 
         {detail && detail.keyPoints.length > 0 ? (
           <Section title="Key points">
-            <KeyPointList
-              points={detail.keyPoints}
-              onSeek={hasAudio ? (seconds) => setSeekRequest({ seconds, nonce: Date.now() }) : undefined}
-            />
+            <Card>
+              <KeyPointList points={detail.keyPoints} onSeek={play} />
+            </Card>
+          </Section>
+        ) : null}
+
+        {detail && detail.decisions.length > 0 ? (
+          <Section title="Decisions">
+            <Card>
+              <BulletList items={detail.decisions} icon="decision" color={theme.success} />
+            </Card>
           </Section>
         ) : null}
 
@@ -252,6 +252,32 @@ export default function MeetingScreen() {
           </Section>
         ) : null}
 
+        {detail && detail.openQuestions.length > 0 ? (
+          <Section title="Open questions">
+            <Card>
+              <BulletList items={detail.openQuestions} icon="question" color={theme.warning} />
+            </Card>
+          </Section>
+        ) : null}
+
+        {detail && voices.length > 0 ? (
+          <Section title="Who's speaking">
+            <ThemedText type="small" themeColor="textSecondary">
+              Speech to text tells voices apart but not who they are. Tap a voice to say who it is.
+            </ThemedText>
+            <SpeakerList
+              meetingId={meeting.id}
+              voices={voices}
+              answers={meeting.speakers}
+              suggestions={detail.participants}
+              people={people ?? []}
+              ownerName={settings.ownerName}
+              waiting={waiting}
+              onPlay={play}
+            />
+          </Section>
+        ) : null}
+
         {resolved && resolved.length > 0 ? (
           <Section title="Closed from earlier meetings">
             <Card>
@@ -260,28 +286,6 @@ export default function MeetingScreen() {
               ))}
             </Card>
           </Section>
-        ) : null}
-
-        {detail && detail.decisions.length > 0 ? (
-          <Section title="Decisions">
-            {detail.decisions.map((decision) => (
-              <ThemedText key={decision}>• {decision}</ThemedText>
-            ))}
-          </Section>
-        ) : null}
-
-        {detail && detail.openQuestions.length > 0 ? (
-          <Section title="Open questions">
-            {detail.openQuestions.map((question) => (
-              <ThemedText key={question}>? {question}</ThemedText>
-            ))}
-          </Section>
-        ) : null}
-
-        {detail && detail.participants.length > 0 ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            Participants: {detail.participants.map((participant) => participant.name).join(', ')}
-          </ThemedText>
         ) : null}
 
         {seriesOthers.length > 0 ? (
@@ -310,12 +314,18 @@ export default function MeetingScreen() {
         ) : null}
 
         {meeting.status === 'ready' || meeting.status === 'failed' ? (
-          <Section title="Transcript">
+          <Section
+            title="Transcript"
+            right={
+              showTranscript ? (
+                <Button compact variant="ghost" label="Hide" onPress={() => setShowTranscript(false)} />
+              ) : null
+            }>
             {showTranscript ? (
               transcript.data ? (
                 <TranscriptView
                   segments={transcript.data.segments}
-                  participants={detail?.participants ?? []}
+                  speakers={meeting.speakers}
                   highlightTimes={(detail?.keyPoints ?? []).flatMap((point) =>
                     point.importance === 'high' && point.at !== null ? [point.at] : [],
                   )}
@@ -333,12 +343,14 @@ export default function MeetingScreen() {
           </Section>
         ) : null}
 
-        <UsageFooter meeting={meeting} />
-
-        <View style={styles.actions}>
-          {!busy && detail ? <Button variant="secondary" compact icon="retry" label="Regenerate" onPress={regenerate} /> : null}
-          {!busy ? <Button variant="secondary" compact icon="edit" label="Rename" onPress={() => setRenaming(meeting.title)} /> : null}
-          {!busy ? <Button variant="danger" compact icon="trash" label="Delete" onPress={remove} /> : null}
+        <View style={[styles.footer, { borderTopColor: theme.border }]}>
+          <UsageFooter meeting={meeting} />
+          {!busy ? (
+            <View style={styles.actions}>
+              {detail ? <Button variant="secondary" compact icon="retry" label="Regenerate" onPress={regenerate} /> : null}
+              <Button variant="danger" compact icon="trash" label="Delete meeting" onPress={remove} />
+            </View>
+          ) : null}
         </View>
       </Screen>
     </>
@@ -348,8 +360,13 @@ export default function MeetingScreen() {
 const styles = StyleSheet.create({
   loading: { marginTop: Spacing.six },
   flex: { flex: 1 },
-  row: { flexDirection: 'row', gap: Spacing.two },
-  rename: { gap: Spacing.two },
+  heading: { gap: Spacing.two },
   link: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.one },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  footer: {
+    gap: Spacing.three,
+    marginTop: Spacing.three,
+    paddingTop: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: Spacing.two },
 });

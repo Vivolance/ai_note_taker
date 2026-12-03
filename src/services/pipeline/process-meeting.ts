@@ -110,6 +110,7 @@ export async function processMeeting(db: SQLiteDatabase, meetingId: string): Pro
         durationMs: meeting.durationMs,
         userTitle: meeting.titleLocked ? meeting.title : null,
         ownerName: settings.ownerName.trim() || null,
+        speakers: meeting.speakers,
         transcript: compact,
         existingTopics,
         relatedMeetings: candidates,

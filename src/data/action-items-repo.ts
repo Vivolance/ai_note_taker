@@ -9,6 +9,7 @@ interface ActionItemRow {
   meeting_id: string;
   text: string;
   owner: string | null;
+  owner_speaker: string | null;
   due_date: string | null;
   priority: Priority;
   status: ActionStatus;
@@ -29,6 +30,7 @@ function toActionItem(row: ActionItemRow): ActionItem {
     meetingId: row.meeting_id,
     text: row.text,
     owner: row.owner,
+    ownerSpeaker: row.owner_speaker,
     dueDate: row.due_date,
     priority: row.priority,
     status: row.status,

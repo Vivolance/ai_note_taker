@@ -1,5 +1,15 @@
 import { MEMORY } from '@/config/constants';
-import type { EntityType, EventKind, EventStatus, InsightKind, KeyPoint, Participant, Priority } from '@/domain/types';
+import type {
+  EntityType,
+  EventKind,
+  EventStatus,
+  InsightKind,
+  KeyPoint,
+  Participant,
+  Priority,
+  SpeakerAnswers,
+} from '@/domain/types';
+import { toSpeakerLabel } from '@/lib/speakers';
 import {
   formatDuration,
   isIsoDate,
@@ -24,29 +34,44 @@ export const MINUTES_SYSTEM_PROMPT = `You are an experienced meeting secretary. 
 
 Ground everything in the transcript. Speech-to-text errors are common: fix obvious mis-hearings of names and terms when context makes them clear, but never invent facts, owners or deadlines. If something is uncertain, leave it out or list it as an open question.
 
+Speaker labels (S1, S2…) come from machine voice separation: they tell voices apart, not who anyone is, and they are sometimes wrong. recorded_by is the user who recorded the meeting; nothing says which label is theirs. Write as an observer: report what was said, agreed and planned. In the text of the minutes, name people only when the transcript names them, and never mention speaker labels. If a speakers section is given, the user has confirmed those names for those labels: use them.
+
 Field guidance:
 - title: if a user_title is given, return it unchanged.
 - keyPoints: what a reader must know, most important first; mark only the few that matter most as "high". timestamp is the [mm:ss] or [h:mm:ss] of the transcript line where it was discussed.
 - decisions: agreements actually reached, not proposals.
-- actionItems: concrete follow-ups someone committed to or was asked to do. owner is the person's name (or speaker label if unnamed). Resolve relative deadlines ("next Friday") against the meeting date.
+- actionItems: concrete follow-ups someone committed to or was asked to do. owner is a name only when the words say who will do it ("Priya will send it", "Daniel, can you…?" answered with yes), or when the speakers section names that speaker; otherwise null. ownerSpeaker is the label of the speaker who took it on in their own words ("I'll send it") when owner is null; otherwise null. Resolve relative deadlines ("next Friday") against the meeting date.
 - topics: reuse tags from existing_topics whenever they fit, so related meetings group together; create new tags only when none fit.
-- participants: map speaker labels to names when introductions or forms of address make it clear.
+- participants: who a speaker label probably is, only when the transcript shows it: they are greeted, addressed or introduced by name, or name themselves. evidence says where, e.g. "addressed as Priya at 00:01". The user confirms these, so leave a speaker out rather than guess.
 - memoryDigest: self-contained facts (people, projects, numbers, decisions) that would help find and recall this meeting months later.
 - relatedMeetingRefs: refs from earlier_meetings that this meeting genuinely continues or discusses.
 - resolvedActionItemRefs: refs from open_action_items that this transcript shows were completed.
 - continuityNotes: one or two sentences on how this meeting follows up the related meetings, or null.
-- entities: the people, organizations and projects that matter, including participants. If one is in known_entities, set ref to its ref (match nicknames and short forms too); otherwise null.
-- events: plans with a date made or changed in this meeting: meetings, work sessions, deadlines. Resolve relative dates and times ("tomorrow 1pm", "next Friday morning") against the meeting date and start time. startTime and endTime are 24-hour HH:MM; leave endTime and durationMinutes null unless a time or length was stated. involved uses names exactly as in entities. involvesMe is true when the person recording (recorded_by, if given) takes part or has to act, or when that is unclear. change is "new" for a new plan, even one at a similar time to an upcoming event; use "moves", "cancels" or "repeats" with existingEventRef only when the transcript clearly reschedules, cancels or restates that upcoming event.
+- entities: the people, organizations and projects that matter, including participants. If one is in known_entities, set ref to its ref (match nicknames and short forms too); otherwise null. Set speakerLabel only as in participants.
+- events: plans with a date made or changed in this meeting: meetings, work sessions, deadlines. Include plans pencilled in but not confirmed, with tentative true. Resolve relative dates and times ("tomorrow 1pm", "next Friday morning") against the meeting date and start time. startTime and endTime are 24-hour HH:MM; leave endTime and durationMinutes null unless a time or length was stated. involved uses names exactly as in entities. involvesMe is true when the person recording (recorded_by, if given) takes part or has to act, or when that is unclear. change is "new" for a new plan, even one at a similar time to an upcoming event; use "moves", "cancels" or "repeats" with existingEventRef only when the transcript clearly reschedules, cancels or restates that upcoming event.
+
+In the text people read (summary, keyPoints, decisions, actionItems text, openQuestions), write dates the way a person would ("Thursday, Dec 10"), never as YYYY-MM-DD. The date fields (dueDate, events) stay in their formats.
 
 Write in the language that dominates the transcript.`;
 
-export const NOTES_SYSTEM_PROMPT = `You condense one part of a long meeting transcript into dense notes for whoever writes the minutes. Keep every decision, commitment, action item (with owner and deadline), plan with a date or time, number, name and open question; keep dates and times exactly as said. Start each note with the [mm:ss] timestamp and speaker label it came from, like "[12:30] S2: ...". Drop small talk and repetition. Write in the language of the transcript. Reply with the notes only.`;
+export const NOTES_SYSTEM_PROMPT = `You condense one part of a long meeting transcript into short notes for whoever writes the minutes from them.
 
-export function buildNotesPrompt(part: string, index: number, total: number, meetingDate: number): string {
+Keep in full:
+- decisions, and proposals that were rejected or put off (say so);
+- commitments and requests: who will do what, and by when;
+- plans with a date or time, with dates and times exactly as said;
+- open questions;
+- every clue to who a speaker is: lines where someone is greeted, addressed or introduced by name, or names their own role. Keep these nearly word for word, like "[00:01] S1: Priya, do you want to start?", because they are how the minutes writer tells the speakers apart.
+
+Everything else (background, status updates, opinions, small talk) shrinks to one short line per topic, or goes.
+
+Start each note with the [mm:ss] timestamp and speaker label it came from, like "[12:30] S2: ...". Keep speaker labels as they are; don't replace them with names you are guessing. Write in the language of the transcript. Reply with the notes only.`;
+
+export function buildNotesPrompt(part: string, index: number, total: number, meetingDate: number, maxWords: number): string {
   return [
     `<meeting_context>\ndate: ${weekdayName(meetingDate)}, ${toIsoDate(meetingDate)}\nstart_time: ${toLocalDateTime(meetingDate).slice(11)}\n</meeting_context>`,
     `<transcript_part number="${index + 1}" of="${total}">\n${escapeBody(part)}\n</transcript_part>`,
-    'Write the notes for this part.',
+    `Write the notes for this part in at most ${maxWords} words.`,
   ].join('\n\n');
 }
 
@@ -89,6 +114,8 @@ export interface MinutesPromptInput {
   userTitle: string | null;
   /** The user's name, so the model can tell which plans are theirs. */
   ownerName: string | null;
+  /** Names the user confirmed for this meeting's voices ("Who's who"), used when the minutes are regenerated. */
+  speakers?: SpeakerAnswers;
   /** Already compacted transcript text, or notes condensed from it for a small-context model. */
   transcript: string;
   transcriptKind?: 'full' | 'notes';
@@ -140,6 +167,14 @@ export function buildMinutesPrompt(input: MinutesPromptInput): { text: string; r
   if (input.userTitle) context.push(`user_title: ${escapeBody(input.userTitle)}`);
   if (input.ownerName) context.push(`recorded_by: ${escapeBody(input.ownerName)}`);
   sections.push(`<meeting_context>\n${context.join('\n')}\n</meeting_context>`);
+
+  const speakers = Object.entries(input.speakers ?? {});
+  if (speakers.length > 0) {
+    const lines = speakers.map(
+      ([label, answer]) => `${label}: ${escapeBody(answer.name)}${answer.isMe ? ' (the user, who recorded this meeting)' : ''}`,
+    );
+    sections.push(`<speakers confirmed_by="user">\n${lines.join('\n')}\n</speakers>`);
+  }
 
   const entityRefs = new Map<string, string>();
   if (input.knownEntities.length > 0) {
@@ -209,7 +244,7 @@ export interface NormalizedMinutes {
   summary: string;
   keyPoints: KeyPoint[];
   decisions: string[];
-  actionItems: { text: string; owner: string | null; dueDate: string | null; priority: Priority }[];
+  actionItems: { text: string; owner: string | null; ownerSpeaker: string | null; dueDate: string | null; priority: Priority }[];
   openQuestions: string[];
   topics: string[];
   participants: Participant[];
@@ -367,18 +402,29 @@ export function normalizeMinutes(
       .filter((point) => point.text),
     decisions: cleanList(output.decisions),
     actionItems: output.actionItems
-      .map((item) => ({
-        text: clean(item.text),
-        owner: nullable(item.owner),
-        dueDate: isIsoDate(item.dueDate?.trim()) ? item.dueDate!.trim() : null,
-        priority: item.priority,
-      }))
+      .map((item) => {
+        // A speaker label written as the owner ("S3") is a voice, not a name.
+        const owner = nullable(item.owner);
+        const ownerIsLabel = toSpeakerLabel(owner);
+        return {
+          text: clean(item.text),
+          owner: ownerIsLabel ? null : owner,
+          ownerSpeaker: ownerIsLabel ?? (owner ? null : toSpeakerLabel(item.ownerSpeaker)),
+          dueDate: isIsoDate(item.dueDate?.trim()) ? item.dueDate!.trim() : null,
+          priority: item.priority,
+        };
+      })
       .filter((item) => item.text),
     openQuestions: cleanList(output.openQuestions),
     topics: normalizeTopics(output.topics),
+    // A suggestion that only repeats the label ("S3" is "S3") says nothing.
     participants: output.participants
-      .map((participant) => ({ speakerLabel: nullable(participant.speakerLabel), name: clean(participant.name) }))
-      .filter((participant) => participant.name),
+      .map((participant) => ({
+        speakerLabel: toSpeakerLabel(participant.speakerLabel) ?? nullable(participant.speakerLabel),
+        name: clean(participant.name),
+        evidence: nullable(participant.evidence),
+      }))
+      .filter((participant) => participant.name && !toSpeakerLabel(participant.name)),
     digest: clean(output.memoryDigest),
     relatedMeetingIds: resolveRefs(output.relatedMeetingRefs, refs.meetings),
     resolvedActionItemIds: resolveRefs(output.resolvedActionItemRefs, refs.actionItems),

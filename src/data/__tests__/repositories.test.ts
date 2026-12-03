@@ -24,6 +24,7 @@ import {
   saveMinutes,
   saveTranscript,
   setMeetingStatus,
+  setSpeakerAnswer,
 } from '../meetings-repo';
 import { listEventsForMeeting, listKnownEntities } from '../memory-repo';
 import { getSettings, updateSettings } from '../settings-repo';
@@ -38,12 +39,12 @@ const minutes = (overrides: Partial<NormalizedMinutes> = {}): NormalizedMinutes 
   keyPoints: [{ text: 'Marketing budget approved', importance: 'high', at: 75 }],
   decisions: ['Approve Q1 budget'],
   actionItems: [
-    { text: 'Send revised forecast', owner: 'Sam', dueDate: '2026-12-04', priority: 'high' },
-    { text: 'Book offsite venue', owner: null, dueDate: null, priority: 'low' },
+    { text: 'Send revised forecast', owner: 'Sam', ownerSpeaker: null, dueDate: '2026-12-04', priority: 'high' },
+    { text: 'Book offsite venue', owner: null, ownerSpeaker: null, dueDate: null, priority: 'low' },
   ],
   openQuestions: [],
   topics: ['apollo', 'budget'],
-  participants: [{ speakerLabel: 'S1', name: 'Sam' }],
+  participants: [{ speakerLabel: 'S1', name: 'Sam', evidence: null }],
   digest: 'Apollo marketing budget approved; Sam sends forecast.',
   relatedMeetingIds: [],
   resolvedActionItemIds: [],
@@ -68,7 +69,7 @@ describe('repositories (real SQLite schema)', () => {
 
   it('applies migrations once and is idempotent', async () => {
     await initDatabase(db);
-    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 2 });
+    expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 3 });
   });
 
   it('recovers meetings interrupted mid-processing on startup', async () => {
@@ -114,7 +115,7 @@ describe('repositories (real SQLite schema)', () => {
       meetingId: 'm2',
       minutes: minutes({
         title: 'Apollo budget follow-up',
-        actionItems: [{ text: 'Present forecast to board', owner: 'Priya', dueDate: null, priority: 'medium' }],
+        actionItems: [{ text: 'Present forecast to board', owner: 'Priya', ownerSpeaker: null, dueDate: null, priority: 'medium' }],
         relatedMeetingIds: ['m1'],
         resolvedActionItemIds: [forecastId],
       }),
@@ -174,6 +175,55 @@ describe('repositories (real SQLite schema)', () => {
     });
     expect((await getMeeting(db, 'm1'))?.title).toBe('Board call');
     expect((await listMeetings(db, 'board')).map((entry) => entry.id)).toEqual(['m1']);
+  });
+
+  it("names a voice's tasks when the user says who it is, and keeps that through a regenerate", async () => {
+    await addMeeting(db, 'm1', 1);
+    const save = () =>
+      saveMinutes(db, {
+        meetingId: 'm1',
+        minutes: minutes({
+          actionItems: [
+            { text: 'Send the copy to legal', owner: null, ownerSpeaker: 'S2', dueDate: null, priority: 'high' },
+            { text: 'Book the room', owner: 'Daniel', ownerSpeaker: null, dueDate: null, priority: 'low' },
+          ],
+        }),
+        vector: {},
+        links: [],
+        seriesId: 'm1',
+        seriesRootId: null,
+        model: 'claude-opus-5-5',
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+    const owners = async () => (await listActionItemsForMeeting(db, 'm1')).map((item) => [item.owner, item.ownerSpeaker]);
+
+    await save();
+    expect(await owners()).toEqual([
+      [null, 'S2'],
+      ['Daniel', null],
+    ]);
+
+    await setSpeakerAnswer(db, 'm1', 'S2', { name: 'Priya', isMe: false });
+    expect((await getMeeting(db, 'm1'))?.speakers).toEqual({ S2: { name: 'Priya', isMe: false } });
+    expect(await owners()).toEqual([
+      ['Priya', 'S2'],
+      ['Daniel', null],
+    ]);
+
+    // Regenerating recreates the tasks; the voice keeps the name the user gave it.
+    await save();
+    expect(await owners()).toEqual([
+      ['Priya', 'S2'],
+      ['Daniel', null],
+    ]);
+
+    await setSpeakerAnswer(db, 'm1', 'S2', null);
+    expect((await getMeeting(db, 'm1'))?.speakers).toEqual({});
+    expect(await owners()).toEqual([
+      [null, 'S2'],
+      ['Daniel', null],
+    ]);
   });
 
   it('reopening an item clears its auto-resolution', async () => {

@@ -1,4 +1,5 @@
 import type { ActionItem, Meeting, ScheduledEvent } from '@/domain/types';
+import { ownerText } from '@/lib/speakers';
 import { formatClock, formatDuration, formatEventWhen, formatMeetingDate } from '@/lib/time';
 
 /** Plain-text/Markdown minutes for sharing via the system share sheet. */
@@ -28,7 +29,7 @@ export function minutesToMarkdown(
   if (actionItems.length) {
     lines.push('', '## Action items');
     for (const item of actionItems) {
-      const meta = [item.owner, item.dueDate ? `due ${item.dueDate}` : null].filter(Boolean).join(', ');
+      const meta = [ownerText(item), item.dueDate ? `due ${item.dueDate}` : null].filter(Boolean).join(', ');
       lines.push(`- [${item.status === 'done' ? 'x' : ' '}] ${item.text}${meta ? ` (${meta})` : ''}`);
     }
   }
@@ -50,9 +51,9 @@ export function minutesToMarkdown(
     lines.push('', '## Open questions', ...detail.openQuestions.map((question) => `- ${question}`));
   }
 
-  if (detail?.participants.length) {
-    lines.push('', `Participants: ${detail.participants.map((participant) => participant.name).join(', ')}`);
-  }
+  // Only names the user confirmed; the model's guesses about voices are not shared as fact.
+  const people = [...new Set(Object.values(meeting.speakers).map((answer) => answer.name))];
+  if (people.length) lines.push('', `Participants: ${people.join(', ')}`);
 
   return lines.join('\n');
 }

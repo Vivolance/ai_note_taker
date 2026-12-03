@@ -9,6 +9,7 @@ import { Spacing } from '@/constants/theme';
 import { setActionItemStatus } from '@/data/action-items-repo';
 import type { ActionItem, ActionItemWithMeeting } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
+import { ownerText } from '@/lib/speakers';
 import { formatDueDate, isOverdue } from '@/lib/time';
 
 interface ActionItemRowProps {
@@ -29,7 +30,7 @@ export function ActionItemRow({ item, showMeeting = false }: ActionItemRowProps)
   };
 
   const meta = [
-    item.owner,
+    ownerText(item),
     item.dueDate ? `${overdue ? 'Overdue · ' : 'Due '}${formatDueDate(item.dueDate)}` : null,
     item.priority === 'high' ? 'High priority' : null,
   ].filter(Boolean);

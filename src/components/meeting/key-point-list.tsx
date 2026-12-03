@@ -13,7 +13,7 @@ interface KeyPointListProps {
   onSeek?: (seconds: number) => void;
 }
 
-/** Key points with the most important ones visually highlighted. */
+/** Key points; the most important ones get a star and bold text. */
 export function KeyPointList({ points, onSeek }: KeyPointListProps) {
   const theme = useTheme();
 
@@ -22,29 +22,28 @@ export function KeyPointList({ points, onSeek }: KeyPointListProps) {
       {points.map((point, index) => {
         const highlighted = point.importance === 'high';
         return (
-          <View
-            key={`${index}-${point.text}`}
-            style={[
-              styles.item,
-              highlighted && { backgroundColor: theme.highlight, borderLeftColor: theme.warning },
-            ]}>
+          <View key={`${index}-${point.text}`} style={styles.item}>
             <View style={styles.marker}>
               {highlighted ? (
-                <Icon name="star" size={14} color={theme.warning} />
+                <Icon name="star" size={15} color={theme.warning} />
               ) : (
                 <View style={[styles.dot, { backgroundColor: theme.textSecondary }]} />
               )}
             </View>
             <View style={styles.body}>
-              <ThemedText type={highlighted ? 'defaultBold' : 'default'}>{point.text}</ThemedText>
+              <ThemedText selectable type={highlighted ? 'defaultBold' : 'default'}>
+                {point.text}
+              </ThemedText>
               {point.at !== null && onSeek ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Play from ${formatClock(point.at)}`}
                   hitSlop={8}
-                  onPress={() => onSeek(point.at ?? 0)}>
+                  onPress={() => onSeek(point.at ?? 0)}
+                  style={[styles.time, { backgroundColor: theme.backgroundSelected }]}>
+                  <Icon name="play" size={10} color={theme.tint} />
                   <ThemedText type="caption" style={{ color: theme.tint }}>
-                    ▶ {formatClock(point.at)}
+                    {formatClock(point.at)}
                   </ThemedText>
                 </Pressable>
               ) : point.at !== null ? (
@@ -61,16 +60,18 @@ export function KeyPointList({ points, onSeek }: KeyPointListProps) {
 }
 
 const styles = StyleSheet.create({
-  list: { gap: Spacing.one },
-  item: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-    padding: Spacing.two,
-    borderRadius: Radius.small,
-    borderLeftWidth: 3,
-    borderLeftColor: 'transparent',
-  },
-  marker: { width: 16, alignItems: 'center', paddingTop: 5 },
+  list: { gap: Spacing.three },
+  item: { flexDirection: 'row', gap: Spacing.two },
+  // Centers the marker on the first line of text (line height 23).
+  marker: { width: 18, height: 23, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  body: { flex: 1, gap: Spacing.half },
+  body: { flex: 1, gap: Spacing.one, alignItems: 'flex-start' },
+  time: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.half,
+    borderRadius: Radius.pill,
+  },
 });

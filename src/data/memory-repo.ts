@@ -125,6 +125,16 @@ export async function listEntityIdsForMeetings(db: SQLiteDatabase, meetingIds: r
   return new Set(rows.map((row) => row.entity_id));
 }
 
+/** Names of the people a meeting mentions, offered as quick answers to "who is this voice?". */
+export async function listPeopleInMeeting(db: SQLiteDatabase, meetingId: string): Promise<string[]> {
+  const rows = await db.getAllAsync<{ name: string }>(
+    `SELECT en.name FROM entity_mentions em JOIN entities en ON en.id = em.entity_id
+      WHERE em.meeting_id = ? AND en.type = 'person' ORDER BY en.name`,
+    meetingId,
+  );
+  return rows.map((row) => row.name);
+}
+
 /** Entities no meeting or plan refers to any more (after a delete or regenerate). */
 export async function pruneOrphanEntities(db: SQLiteDatabase): Promise<void> {
   await db.runAsync(

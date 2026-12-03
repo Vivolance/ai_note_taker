@@ -1,6 +1,6 @@
 import { estimateTokens } from '@/services/memory/transcript';
 
-import { fitsContext, replyReserve, splitTranscript } from '../context-budget';
+import { fitsContext, notesWordLimit, replyReserve, splitTranscript } from '../context-budget';
 
 describe('reply reserve', () => {
   it('keeps a quarter of the context free for the reply, capped', () => {
@@ -12,6 +12,18 @@ describe('reply reserve', () => {
   it('checks whether a prompt leaves that room', () => {
     expect(fitsContext(6_000, 8_192)).toBe(true);
     expect(fitsContext(6_200, 8_192)).toBe(false);
+  });
+});
+
+describe('notes word limit', () => {
+  it('shares the room between the parts, in words, with a margin', () => {
+    expect(notesWordLimit(1_000, 1)).toBe(600);
+    expect(notesWordLimit(1_000, 2)).toBe(300);
+  });
+
+  it('never asks for notes too short to keep the commitments', () => {
+    expect(notesWordLimit(1_000, 20)).toBe(80);
+    expect(notesWordLimit(0, 1)).toBe(80);
   });
 });
 

@@ -46,10 +46,10 @@ const result = (minutes: Partial<NormalizedMinutes>): MinutesResult => ({
     summary: 'Finance approved the Apollo marketing budget.',
     keyPoints: [{ text: 'Marketing budget approved', importance: 'high', at: 0 }],
     decisions: ['Approve Q1 marketing budget'],
-    actionItems: [{ text: 'Send revised forecast to finance', owner: 'Sam', dueDate: null, priority: 'high' }],
+    actionItems: [{ text: 'Send revised forecast to finance', owner: 'Sam', ownerSpeaker: null, dueDate: null, priority: 'high' }],
     openQuestions: [],
     topics: ['apollo', 'budget'],
-    participants: [{ speakerLabel: 'S1', name: 'Sam' }],
+    participants: [{ speakerLabel: 'S1', name: 'Sam', evidence: null }],
     digest: 'Apollo marketing budget approved by finance; Sam sends revised forecast.',
     relatedMeetingIds: [],
     resolvedActionItemIds: [],
@@ -117,7 +117,7 @@ describe('processMeeting', () => {
       expect(input.existingTopics).toEqual(['apollo', 'budget']);
       return result({
         title: 'Apollo budget follow-up',
-        actionItems: [{ text: 'Present forecast to the board', owner: 'Sam', dueDate: null, priority: 'medium' }],
+        actionItems: [{ text: 'Present forecast to the board', owner: 'Sam', ownerSpeaker: null, dueDate: null, priority: 'medium' }],
         relatedMeetingIds: ['m1'],
         resolvedActionItemIds: [forecastItem.id],
         continuityNotes: 'Follows up the budget approval.',

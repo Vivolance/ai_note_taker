@@ -184,6 +184,15 @@ const MIGRATIONS: readonly string[] = [
     INSERT OR REPLACE INTO tombstones VALUES ('insights', OLD.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
   END;
   `,
+  `
+  -- "Who's who": the names the user gives a meeting's voices, and the voice
+  -- that took on each task when no name said who.
+  ALTER TABLE meetings ADD COLUMN speakers_json TEXT;
+  ALTER TABLE action_items ADD COLUMN owner_speaker TEXT;
+  -- Older minutes wrote a speaker label as the owner; that is a voice, not a name.
+  UPDATE action_items SET owner_speaker = upper(owner), owner = NULL
+   WHERE owner GLOB '[Ss][0-9]' OR owner GLOB '[Ss][0-9][0-9]';
+  `,
 ];
 
 /** The schema version (PRAGMA user_version) this app's migrations produce. */

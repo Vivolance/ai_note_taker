@@ -183,6 +183,8 @@ export const LLM = {
   maxNotesReserveTokens: 4_096,
   /** Condense rounds before giving up on an extremely long transcript. */
   maxCondenseRounds: 3,
+  /** Shortest notes asked for per part; below this they would lose the commitments. */
+  minNotesWords: 80,
   serverFallbackBeta: 'server-side-fallback-2026-07-01',
 } as const;
 
